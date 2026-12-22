@@ -5,13 +5,16 @@ both GitHub Pages and Vercel. No build command is needed.
 
 ## GitHub Pages
 
-1. Push the repository to GitHub.
-2. Open **Settings → Pages**.
-3. Under **Build and deployment**, choose **Deploy from a branch**.
-4. Choose the `main` branch and `/docs` folder, then save.
+1. Open **Settings → Pages**.
+2. Under **Build and deployment**, choose **GitHub Actions** as the source.
+3. Generate a dedicated APT signing key and add `APT_SIGNING_PRIVATE_KEY` and
+   `APT_SIGNING_PASSPHRASE` as repository Actions secrets. See the root README.
+4. Push a version tag to deploy the docs and signed APT repository together.
 
-GitHub Pages will publish `docs/index.html` and load `docs/styles.css` using a
-relative URL, including when the site uses a project subpath.
+The release workflow copies `docs/` to the site root and publishes the package
+repository under `/apt`. Relative CSS paths work at the project-site URL.
+APT clients add `https://gourabanandad.github.io/bloatctl/apt` as the signed
+`stable` repository, then install with `sudo apt install bloatctl`.
 
 ## Vercel
 
@@ -21,5 +24,7 @@ relative URL, including when the site uses a project subpath.
 4. Leave the build command empty and set the output directory to `.`.
 5. Deploy.
 
-The site uses only HTML and CSS. It needs no package installation or build
-step.
+Vercel hosts the docs site only. Keep GitHub Pages enabled with the Actions
+source to host the signed APT repository.
+
+The site uses only HTML and CSS. It needs no package installation or build step.

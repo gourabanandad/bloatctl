@@ -52,18 +52,49 @@ Pass a version tag to install that release instead:
 sh install.sh v0.1.1
 ```
 
-Install a `.deb` package with APT:
+### Install with `apt install bloatctl`
+
+Add the signed APT repository once. Inspect the published key and compare its
+fingerprint with the value reported by the release workflow:
 
 ```sh
-curl -fLO https://github.com/gourabanandad/bloatctl/releases/download/v0.1.1/bloatctl_0.1.1_amd64.deb
-curl -fLO https://github.com/gourabanandad/bloatctl/releases/download/v0.1.1/checksums.txt
-sha256sum -c --ignore-missing checksums.txt
-sudo apt install ./bloatctl_0.1.1_amd64.deb
+curl -fsSLO https://gourabanandad.github.io/bloatctl/apt/archive-keyring.asc
+curl -fsSL https://gourabanandad.github.io/bloatctl/apt/KEY_FINGERPRINT
+gpg --show-keys --with-fingerprint archive-keyring.asc
 ```
 
-This installs a downloaded package. `sudo apt install bloatctl` by package
-name requires a separately hosted, signed APT repository or PPA; GitHub
-Releases do not provide an APT package index.
+After confirming the fingerprint, trust the key and add the repository:
+
+```sh
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo gpg --dearmor --yes -o /etc/apt/keyrings/bloatctl.gpg archive-keyring.asc
+echo "deb [arch=amd64,arm64 signed-by=/etc/apt/keyrings/bloatctl.gpg] https://gourabanandad.github.io/bloatctl/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/bloatctl.list >/dev/null
+sudo apt update
+```
+
+Then install or upgrade it normally:
+
+```sh
+sudo apt install bloatctl
+```
+
+The release workflow publishes the docs and signed APT repository to GitHub
+Pages. Enable **Settings → Pages → Source: GitHub Actions**. Before the first
+release, add repository Actions secrets named `APT_SIGNING_PRIVATE_KEY` (ASCII
+armored private key) and `APT_SIGNING_PASSPHRASE`. Keep the private key only in
+GitHub Secrets; the workflow publishes its public key with the repository.
+
+Create a dedicated signing key with
+`gpg --quick-generate-key "bloatctl APT signing" rsa4096 sign 0`. Export its
+armored private key with `gpg --armor --export-secret-keys <fingerprint>`.
+In **Settings → Secrets and variables → Actions**, add the exported key as
+`APT_SIGNING_PRIVATE_KEY` and its creation passphrase as
+`APT_SIGNING_PASSPHRASE`. Never commit the private key.
+
+After configuration, push a new version tag to publish the first package.
+The existing `v0.1.0` tag predates this workflow, so use a newer tag such as
+`v0.1.1`.
 
 Cross-platform compile checks:
 

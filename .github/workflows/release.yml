@@ -7,10 +7,15 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -26,6 +31,14 @@ jobs:
       - name: Run tests
         run: go test ./...
 
+      - name: Check APT signing secrets
+        env:
+          APT_SIGNING_PRIVATE_KEY: ${{ secrets.APT_SIGNING_PRIVATE_KEY }}
+          APT_SIGNING_PASSPHRASE: ${{ secrets.APT_SIGNING_PASSPHRASE }}
+        run: |
+          test -n "$APT_SIGNING_PRIVATE_KEY"
+          test -n "$APT_SIGNING_PASSPHRASE"
+
       - name: Build release artifacts
         uses: goreleaser/goreleaser-action@v7
         with:
@@ -34,3 +47,29 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install APT repository tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y apt-utils dpkg-dev gnupg
+
+      - name: Prepare site and signed APT repository
+        env:
+          APT_SIGNING_PRIVATE_KEY: ${{ secrets.APT_SIGNING_PRIVATE_KEY }}
+          APT_SIGNING_PASSPHRASE: ${{ secrets.APT_SIGNING_PASSPHRASE }}
+        run: |
+          mkdir -p site
+          cp -R docs/. site/
+          sh scripts/build-apt-repo.sh dist site/apt
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

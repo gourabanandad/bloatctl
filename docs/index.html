@@ -189,15 +189,20 @@ bloatctl guard --high 85 --low 70 --interval 3s</code></pre>
         <pre><code>curl -fsSLO https://raw.githubusercontent.com/gourabanandad/bloatctl/main/scripts/install.sh
 less install.sh
 sh install.sh</code></pre>
-        <p class="install-label">APT — install a downloaded package</p>
-        <pre><code>curl -fLO https://github.com/gourabanandad/bloatctl/releases/download/v0.1.1/bloatctl_0.1.1_amd64.deb
-curl -fLO https://github.com/gourabanandad/bloatctl/releases/download/v0.1.1/checksums.txt
-sha256sum -c --ignore-missing checksums.txt
-sudo apt install ./bloatctl_0.1.1_amd64.deb</code></pre>
+        <p class="install-label">APT — add the repository once, then install</p>
+        <pre><code>curl -fsSLO https://gourabanandad.github.io/bloatctl/apt/archive-keyring.asc
+curl -fsSL https://gourabanandad.github.io/bloatctl/apt/KEY_FINGERPRINT
+gpg --show-keys --with-fingerprint archive-keyring.asc
+# Compare the displayed fingerprint with the published fingerprint above.
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo gpg --dearmor --yes -o /etc/apt/keyrings/bloatctl.gpg archive-keyring.asc
+echo "deb [arch=amd64,arm64 signed-by=/etc/apt/keyrings/bloatctl.gpg] https://gourabanandad.github.io/bloatctl/apt stable main" | sudo tee /etc/apt/sources.list.d/bloatctl.list
+sudo apt update
+sudo apt install bloatctl</code></pre>
         <p class="install-note">
-          GitHub Releases provide downloadable <code>.deb</code> files.
-          Installing with <code>apt install bloatctl</code> by package name
-          requires a separately hosted, signed APT repository or PPA.
+          Compare the repository signing-key fingerprint before trusting it.
+          Maintainers must configure the signing-key secrets and GitHub Pages
+          before packages appear here.
         </p>
       </section>
     </main>
