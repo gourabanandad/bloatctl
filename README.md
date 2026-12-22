@@ -6,18 +6,20 @@ preventing high-memory Linux desktop freezes.
 It has three commands:
 
 - `scan` performs a read-only, concurrent scan of developer artifacts and
-  global caches, groups results by toolchain, and reports total reclaimable GB.
-- `clean` opens a Bubble Tea and Lipgloss checkbox dashboard, requires an
-  explicit confirmation before any deletion, and moves selected folders to the
-  XDG Trash by default.
-- `guard` polls `/proc/meminfo` every 3 seconds, pauses only allowlisted
-  background apps at or above 85% memory usage, resumes them below 70%, and
-  always resumes them on `SIGINT` or `SIGTERM`.
+  global caches, groups results by toolchain, and estimates reclaimable space.
+- `clean` opens a guided Bubble Tea interface with scan progress, category
+  summaries, plain-language artifact details, and an explicit cleanup review.
+  Selected folders move to the XDG Trash by default.
+- `guard` opens a live memory dashboard, polls `/proc/meminfo` every 3 seconds,
+  pauses only allowlisted background apps at or above 85% memory usage,
+  resumes them below 70%, and
+  resumes them when the guard stops.
 
 ## Dependencies and build
 
 ```sh
 go get github.com/charmbracelet/bubbletea@v1.3.4 \
+  github.com/charmbracelet/bubbles@v0.20.0 \
   github.com/charmbracelet/lipgloss@v1.1.0 \
   github.com/spf13/cobra@v1.10.2 \
   github.com/mattn/go-isatty@v0.0.20
@@ -122,8 +124,75 @@ be added without changing the monitor state machine or CLI.
 ./bloatctl guard --high 85 --low 70 --interval 3s
 ```
 
+### Scan report preview
+
+Interactive terminals get a full-screen report after the scan. Use `↑`/`↓` to
+focus categories, `Space` or `←`/`→` to fold or show a category, `e` to expand
+all, `c` to collapse all, and `s` to change the category sort order. Press `C`
+to continue to cleanup selection using the same scan results; nothing is
+selected automatically, and the scan itself remains read-only. The report
+includes category size bars, artifact paths, and descriptions. Redirected
+output stays plain; `--json` stays machine-readable.
+
+![bloatctl scan report preview](docs/scan-report-preview.svg)
+
+Example data shown; actual sizes and categories depend on the scan.
+
+### Clean TUI preview
+
+The interface explains what each folder contains, why it is using space, and
+what may need to be rebuilt or downloaded after removal.
+
+![bloatctl resource overview TUI preview](docs/tui-preview.svg)
+
+Example data shown; actual sizes and categories depend on the scan.
+
+```text
+╭──────────────────────────────────────────────────────────╮
+│ bloatctl                                                  │
+│                                                          │
+│ Make room for work.                                      │
+│ Find old project outputs and developer download caches.  │
+│ Review every folder before cleanup. Nothing changes      │
+│ during a scan.                                            │
+│                                                          │
+│ By default, cleanup moves selected folders to Trash.     │
+│ Trash can be restored until you empty it.                 │
+╰──────────────────────────────────────────────────────────╯
+          enter scan  ·  h help  ·  q quit
+```
+
+### Clean navigation
+
+- Press `Enter` to scan. The progress screen shows folders visited, matches
+  found, measurements completed, and estimated reclaimable size so far. It
+  does not invent a percentage.
+- Use `↑`/`↓` or `j`/`k` to browse categories and folders. Press `Enter` or `d`
+  to read artifact details. Press `c` to open cleanup selection.
+- In category details, `Space` folds or shows the folder list.
+- In selection, `Space` toggles a folder or category, `←`/`→` folds or shows
+  the focused category, `e` expands all categories, and `c` collapses all.
+  `a` selects all, `n` selects none, and `d` opens the focused folder's
+  explanation. Press `m` to switch between restorable Trash and permanent
+  deletion; both choices still require the safety review and explicit `y`.
+- Press `Enter` to review the selected action. Only `y` confirms. Press `n` or
+  `Esc` to return; press `q` to cancel.
+- Cleanup progress shows the current path, completed/failed item counts, and
+  estimated size handled. The progress bar tracks processed items, not bytes.
+  Actual disk-space recovery is not measured.
+- Sizes are estimates measured during the scan. Moving folders to Trash does
+  not free disk space until Trash is emptied. Permanent-delete results also
+  report estimates, not measured filesystem recovery.
+- Press `h` or `?` for contextual help. `Esc` goes back where available.
+- The dashboard adapts to terminal width and height. Resize to at least 40
+  columns and 16 rows for the full layout; use `PgUp`/`PgDn` to scroll long
+  details and help.
+
 ### Scan behavior
 
+- In an interactive terminal, `scan` shows a live spinner with directories
+  visited, candidates found, and estimated reclaimable bytes. It does not
+  guess a percentage; redirected and JSON output remain clean.
 - Uses `filepath.WalkDir` and skips matched junk directories immediately with
   `filepath.SkipDir`.
 - Never traverses `.git`, `.ssh`, `proc`, `sys`, or Trash directories.
@@ -138,18 +207,22 @@ be added without changing the monitor state machine or CLI.
 
 ### Clean safety
 
-- The dashboard groups rows by toolchain. `Space` toggles a folder or an entire
-  group, `a` selects all, `n` selects none, `Enter` opens the review screen,
-  and only `y` confirms. `n`/`esc` goes back and `q`/`Ctrl+C` cancels.
+- The guided dashboard groups results by toolchain. It shows technical paths
+  alongside plain-language descriptions and removal consequences.
+- `Space` toggles a folder or an entire group, `a` selects all, `n` selects
+  none, and `Enter` opens the safety review. Only `y` confirms. `n`/`esc` goes
+  back and `q`/`Ctrl+C` cancels.
 - Dry-run validates targets and says what would happen without changing files.
 - Trash mode defaults to `$XDG_DATA_HOME/Trash` when `XDG_DATA_HOME` is
   absolute, otherwise `~/.local/share/Trash`. It writes XDG `.trashinfo`
   metadata, handles filename collisions, and falls back to copy-and-remove when
-  the Trash is on another filesystem.
+  the Trash is on another filesystem. Restore items from Trash until it is
+  emptied; moving items there does not immediately reclaim disk space.
 - Targets must be real directories strictly inside the user's home directory.
   The cleaner rejects files, symlinks (including symlinked parent directories),
   protected components, and the Trash directory. Per-item failures are reported
-  without stopping later items.
+  without stopping later items. The report distinguishes estimated item sizes
+  from actual disk space; filesystem recovery is not measured.
 
 ### Guard behavior
 
@@ -164,6 +237,11 @@ be added without changing the monitor state machine or CLI.
 - Resumes all processes paused by the guard when usage drops below the low
   threshold (70% by default). `SIGINT` and `SIGTERM` cancel polling and the
   monitor resumes every process it paused before exiting.
+- In a terminal, `guard` shows live memory use, configured thresholds,
+  allowlisted process snapshots, paused-process state, and recent activity.
+  The dashboard does not expose direct process controls or change guard policy.
+  Press `q` or `Esc` to stop; bloatctl resumes processes it paused before
+  closing the dashboard.
 
 ## Configuration
 

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="760" viewBox="0 0 1280 760" role="img" aria-labelledby="title description">
+  <title id="title">bloatctl resource overview TUI preview</title>
+  <desc id="description">A terminal dashboard showing estimated reclaimable space grouped by developer toolchain, with keyboard navigation and a cleanup action.</desc>
+  <rect width="1280" height="760" rx="28" fill="#080d18"/>
+  <rect x="22" y="22" width="1236" height="716" rx="18" fill="#0f172a" stroke="#334155" stroke-width="2"/>
+  <circle cx="58" cy="58" r="8" fill="#fb7185"/>
+  <circle cx="86" cy="58" r="8" fill="#fbbf24"/>
+  <circle cx="114" cy="58" r="8" fill="#34d399"/>
+  <text x="640" y="64" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="17">bloatctl clean</text>
+  <rect x="86" y="112" width="1108" height="548" rx="16" fill="#111827" stroke="#475569" stroke-width="2"/>
+  <text x="124" y="162" fill="#c4b5fd" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="30" font-weight="700">Resource overview</text>
+  <text x="124" y="214" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="21">Estimated reclaimable: 8.43 GB · 12 folders · 18,204 files</text>
+  <text x="124" y="250" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="18">Scanned in 2.4s · project outputs must be at least 14 days old</text>
+  <text x="124" y="310" fill="#7dd3fc" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="18" font-weight="700">CATEGORIES</text>
+  <rect x="112" y="332" width="1056" height="72" rx="8" fill="#1e293b"/>
+  <text x="136" y="365" fill="#67e8f9" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="21" font-weight="700">› JavaScript / Node.js</text>
+  <text x="136" y="391" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="17">4 folders · 3.81 GB</text>
+  <text x="136" y="440" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="21">  JVM (Java / Kotlin / Scala)</text>
+  <text x="136" y="466" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="17">3 folders · 2.90 GB</text>
+  <text x="136" y="515" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="21">  Python</text>
+  <text x="136" y="541" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="17">2 folders · 1.21 GB</text>
+  <text x="136" y="590" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="21">  Rust</text>
+  <text x="136" y="616" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="17">3 folders · 512.00 MB</text>
+  <text x="640" y="700" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="17">↑/↓ categories · enter details · c choose cleanup · r rescan · h help</text>
+</svg>

@@ -98,6 +98,82 @@ func TestDryRunTrashAndPermanent(t *testing.T) {
 	mustNotExist(t, permanentSource)
 }
 
+func TestExecuteWithProgressReportsCurrentItemAndEstimates(t *testing.T) {
+	home := t.TempDir()
+	firstPath := filepath.Join(home, "project", "node_modules")
+	secondPath := filepath.Join(home, "project", ".venv")
+	writeFiles(t, firstPath, map[string]string{"package.js": "package"})
+	writeFiles(t, secondPath, map[string]string{"module.py": "module"})
+
+	executor, err := New(Options{Root: home, Mode: ModeDryRun})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := []Item{
+		{Path: firstPath, DisplayPath: "~/project/node_modules", SizeBytes: 120},
+		{Path: secondPath, DisplayPath: "~/project/.venv", SizeBytes: 80},
+	}
+	var updates []Progress
+	report, err := executor.ExecuteWithProgress(context.Background(), items, func(progress Progress) {
+		updates = append(updates, progress)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(updates) != 4 {
+		t.Fatalf("progress updates = %d, want before/after each of 2 items", len(updates))
+	}
+	if updates[0].Current.Path != firstPath || updates[0].CurrentDone || updates[0].Completed != 0 {
+		t.Errorf("first start progress = %+v", updates[0])
+	}
+	if updates[1].Current.Path != firstPath || !updates[1].CurrentDone ||
+		updates[1].Completed != 1 || updates[1].Succeeded != 1 || updates[1].EstimatedBytes != 120 {
+		t.Errorf("first completion progress = %+v", updates[1])
+	}
+	if updates[2].Current.Path != secondPath || updates[2].Completed != 1 {
+		t.Errorf("second start progress = %+v", updates[2])
+	}
+	if updates[3].Completed != 2 || updates[3].Succeeded != 2 || updates[3].EstimatedBytes != 200 {
+		t.Errorf("final progress = %+v", updates[3])
+	}
+	if report.Succeeded != 2 || report.Bytes != 200 {
+		t.Fatalf("report = %+v", report)
+	}
+}
+
+func TestExecuteWithProgressReportsFailures(t *testing.T) {
+	home := t.TempDir()
+	validPath := filepath.Join(home, "project", "node_modules")
+	writeFiles(t, validPath, map[string]string{"package.js": "package"})
+
+	executor, err := New(Options{Root: home, Mode: ModeDryRun})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := []Item{
+		{Path: filepath.Join(home, "missing"), DisplayPath: "~/missing", SizeBytes: 120},
+		{Path: validPath, DisplayPath: "~/project/node_modules", SizeBytes: 80},
+	}
+	var updates []Progress
+	report, err := executor.ExecuteWithProgress(context.Background(), items, func(progress Progress) {
+		updates = append(updates, progress)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Failed != 1 || report.Succeeded != 1 || report.Bytes != 80 {
+		t.Fatalf("report = %+v", report)
+	}
+	if len(updates) != 4 || !updates[1].CurrentDone || updates[1].CurrentErr == nil ||
+		updates[1].Failed != 1 || updates[1].Completed != 1 {
+		t.Fatalf("failure progress = %+v", updates)
+	}
+	if !updates[3].CurrentDone || updates[3].Failed != 1 ||
+		updates[3].Succeeded != 1 || updates[3].EstimatedBytes != 80 {
+		t.Fatalf("final progress = %+v", updates[3])
+	}
+}
+
 func TestTrashNameCollisionAndEscapedPath(t *testing.T) {
 	home := t.TempDir()
 	trashDir := filepath.Join(home, "xdg-trash")

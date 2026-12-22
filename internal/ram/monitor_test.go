@@ -137,6 +137,29 @@ func TestMonitorHysteresis(t *testing.T) {
 	}
 }
 
+func TestEligibleProcessesIsReadOnly(t *testing.T) {
+	platform := newFakePlatform()
+	platform.hogs = []Process{
+		{PID: 2001, Name: "chrome", RSSBytes: 512 << 20},
+		{PID: 2002, Name: "slack", RSSBytes: 256 << 20},
+	}
+	monitor, err := NewMonitor(platform, DefaultThresholds(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	processes, err := monitor.EligibleProcesses()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(processes) != 2 || processes[0].PID != 2001 || processes[0].RSSBytes != 512<<20 {
+		t.Fatalf("EligibleProcesses() = %+v, want current process snapshots", processes)
+	}
+	if len(platform.pauseCalls) != 0 || len(monitor.Paused()) != 0 {
+		t.Fatalf("read-only process query changed process state: calls=%v paused=%v",
+			platform.pauseCalls, monitor.Paused())
+	}
+}
+
 func TestMonitorPauseSelectionAndResumeErrors(t *testing.T) {
 	platform := newFakePlatform()
 	platform.stats = statsWithUsage(90)

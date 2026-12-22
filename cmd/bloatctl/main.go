@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 
@@ -42,7 +45,17 @@ func newRootCommand() *cobra.Command {
 		Short: "Reclaim developer disk space safely and prevent high-RAM freezes",
 		Long: "bloatctl finds stale developer caches and project artifacts, offers a " +
 			"reviewed cleanup dashboard, and guards Linux desktops against high " +
-			"memory pressure by briefly pausing allowlisted background apps.",
+			"memory pressure by briefly pausing allowlisted background apps.\n\n" +
+			"Commands:\n" +
+			"  scan   Find reclaimable artifacts; interactive scans can open cleanup review.\n" +
+			"  clean  Select, review, and clean artifacts with explicit confirmation.\n" +
+			"  guard  Monitor memory and manage eligible background processes.\n\n" +
+			"Safety:\n" +
+			"  Scanning never changes files. Cleanup defaults to restorable Trash; " +
+			"permanent deletion requires an explicit selection and confirmation. " +
+			"Memory Guard only manages allowlisted same-user apps and resumes " +
+			"processes it paused when stopping.",
+		Example:       "  bloatctl scan\n  bloatctl clean --dry-run\n  bloatctl guard",
 		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -69,7 +82,7 @@ func newScanCommand(configPath *string) *cobra.Command {
 	return command
 }
 
-// runScanCommand resolves settings and presents either JSON or grouped output.
+// runScanCommand resolves settings and presents an interactive report, JSON, or plain output.
 func runScanCommand(cmd *cobra.Command, configPath string, minAgeDays int, jsonOutput bool) error {
 	cfg, err := config.Load(configPath)
 	if err != nil {
@@ -83,7 +96,12 @@ func runScanCommand(cmd *cobra.Command, configPath string, minAgeDays int, jsonO
 	if err != nil {
 		return err
 	}
-	scanResult, err := scanHome(cmd.Context(), home, minAge, cfg.Ignore)
+	interactive := !jsonOutput && stdinIsTerminal() && outputIsTerminal(cmd.OutOrStdout())
+	var progressOut io.Writer
+	if interactive {
+		progressOut = cmd.OutOrStdout()
+	}
+	scanResult, err := scanHome(cmd.Context(), home, minAge, cfg.Ignore, progressOut)
 	if err != nil {
 		return err
 	}
@@ -95,7 +113,17 @@ func runScanCommand(cmd *cobra.Command, configPath string, minAgeDays int, jsonO
 		}
 		return nil
 	}
-	printScanResult(cmd, scanResult)
+	if interactive {
+		action, err := tui.RunScanReport(scanResult, version)
+		if err != nil {
+			return err
+		}
+		if action.OpenCleanup {
+			return runCleanExperience(cmd, cfg, home, minAge, cleaner.ModeTrash, &scanResult, true, action.GroupIndex)
+		}
+		return nil
+	}
+	printPlainScanResult(cmd.OutOrStdout(), cmd.ErrOrStderr(), scanResult)
 	return nil
 }
 
@@ -107,7 +135,7 @@ func newCleanCommand(configPath *string) *cobra.Command {
 	var permanent bool
 	command := &cobra.Command{
 		Use:   "clean",
-		Short: "Select and safely trash stale developer caches in an interactive dashboard",
+		Short: "Review reclaimable developer files in a guided terminal dashboard",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runCleanCommand(cmd, *configPath, minAgeDays, dryRun, trash, permanent)
@@ -151,48 +179,67 @@ func runCleanCommand(cmd *cobra.Command, configPath string, minAgeDays int, dryR
 		return errors.New("clean requires an interactive terminal; use 'bloatctl scan' to preview without changes")
 	}
 
-	fmt.Fprintf(cmd.ErrOrStderr(), "Scanning %s...\n", home)
-	scanResult, err := scanHome(cmd.Context(), home, minAge, cfg.Ignore)
-	if err != nil {
-		return err
-	}
-	if scanResult.TotalFolders == 0 {
-		fmt.Fprintln(cmd.OutOrStdout(), "Nothing to clean.")
-		return nil
-	}
+	return runCleanExperience(cmd, cfg, home, minAge, mode, nil, false, 0)
+}
 
-	selection, err := tui.Run(scanResult, tui.Options{
-		DryRun: mode == cleaner.ModeDryRun,
-		Trash:  mode == cleaner.ModeTrash,
+func runCleanExperience(
+	cmd *cobra.Command,
+	cfg config.Config,
+	home string,
+	minAge time.Duration,
+	mode cleaner.Mode,
+	initialResult *scanner.Result,
+	startAtSelection bool,
+	initialGroup int,
+) error {
+	flow, err := tui.RunClean(cmd.Context(), tui.CleanFlowOptions{
+		DryRun:           mode == cleaner.ModeDryRun,
+		Trash:            mode != cleaner.ModePermanent,
+		InitialResult:    initialResult,
+		InitialGroup:     initialGroup,
+		StartAtSelection: startAtSelection,
+		Scan: func(ctx context.Context, progress func(scanner.Progress)) (scanner.Result, error) {
+			scan, err := scanner.New(scanner.Options{
+				Root:           home,
+				MinAge:         minAge,
+				IgnorePatterns: cfg.Ignore,
+				OnProgress:     progress,
+			})
+			if err != nil {
+				return scanner.Result{}, err
+			}
+			return scan.Scan(ctx)
+		},
+		Clean: func(ctx context.Context, candidates []scanner.Candidate, mode cleaner.Mode, progress func(cleaner.Progress)) (cleaner.Report, error) {
+			executor, err := cleaner.New(cleaner.Options{Root: home, Mode: mode})
+			if err != nil {
+				return cleaner.Report{}, err
+			}
+			items := make([]cleaner.Item, 0, len(candidates))
+			for _, candidate := range candidates {
+				items = append(items, cleaner.Item{
+					Path:        candidate.Path,
+					DisplayPath: candidate.DisplayPath,
+					Toolchain:   candidate.Toolchain,
+					SizeBytes:   candidate.SizeBytes,
+				})
+			}
+			return executor.ExecuteWithProgress(ctx, items, progress)
+		},
 	})
 	if err != nil {
 		return err
 	}
-	if !selection.Confirmed {
+	if !flow.Completed {
 		fmt.Fprintln(cmd.OutOrStdout(), "Cleanup cancelled.")
 		return nil
 	}
-
-	items := make([]cleaner.Item, 0, len(selection.Selected))
-	for _, candidate := range selection.Selected {
-		items = append(items, cleaner.Item{
-			Path:        candidate.Path,
-			DisplayPath: candidate.DisplayPath,
-			Toolchain:   candidate.Toolchain,
-			SizeBytes:   candidate.SizeBytes,
-		})
+	printCleanReport(cmd, flow.Report)
+	if flow.Err != nil {
+		return flow.Err
 	}
-	executor, err := cleaner.New(cleaner.Options{Root: home, Mode: mode})
-	if err != nil {
-		return err
-	}
-	report, executeErr := executor.Execute(cmd.Context(), items)
-	printCleanReport(cmd, report)
-	if executeErr != nil {
-		return executeErr
-	}
-	if report.Failed > 0 {
-		return fmt.Errorf("%d of %d cleanup item(s) failed", report.Failed, len(report.Results))
+	if flow.Report.Failed > 0 {
+		return fmt.Errorf("%d of %d cleanup item(s) failed", flow.Report.Failed, len(flow.Report.Results))
 	}
 	return nil
 }
@@ -204,7 +251,7 @@ func newGuardCommand(configPath *string) *cobra.Command {
 	var interval time.Duration
 	command := &cobra.Command{
 		Use:   "guard",
-		Short: "Pause allowlisted background apps during high Linux RAM pressure",
+		Short: "Monitor memory and manage allowlisted background apps safely",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runGuardCommand(cmd, *configPath, highPercent, lowPercent, interval)
@@ -245,12 +292,32 @@ func runGuardCommand(cmd *cobra.Command, configPath string, highPercent, lowPerc
 	}
 
 	out := cmd.OutOrStdout()
+	interactive := stdinIsTerminal()
+	var logsMu sync.Mutex
+	var logs []string
 	logf := func(format string, args ...any) {
-		fmt.Fprintf(out, "[guard %s] %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(format, args...))
+		message := fmt.Sprintf(format, args...)
+		logsMu.Lock()
+		logs = append(logs, message)
+		if len(logs) > 40 {
+			logs = append([]string(nil), logs[len(logs)-40:]...)
+		}
+		logsMu.Unlock()
+		if !interactive {
+			fmt.Fprintf(out, "[guard %s] %s\n", time.Now().Format("15:04:05"), message)
+		}
 	}
 	monitor, err := ram.NewMonitor(platform, thresholds, logf)
 	if err != nil {
 		return err
+	}
+	if interactive {
+		snapshotLogs := func() []string {
+			logsMu.Lock()
+			defer logsMu.Unlock()
+			return append([]string(nil), logs...)
+		}
+		return tui.RunGuard(cmd.Context(), monitor, thresholds, snapshotLogs)
 	}
 	fmt.Fprintf(out, "bloatctl guard: polling every %s; pause allowlisted apps at >= %.1f%% used; resume below %.1f%% used. Press Ctrl+C to stop and thaw paused apps.\n",
 		pollInterval, high, low)
@@ -282,26 +349,88 @@ func resolveHome() (string, error) {
 	return filepath.Clean(absHome), nil
 }
 
-// scanHome shares scan settings between preview and cleanup.
-func scanHome(ctx context.Context, home string, minAge time.Duration, ignorePatterns []string) (scanner.Result, error) {
+// scanHome shares scan settings between preview and cleanup. A non-nil progress
+// writer enables a terminal spinner while the scanner runs asynchronously.
+func scanHome(ctx context.Context, home string, minAge time.Duration, ignorePatterns []string, progressOut io.Writer) (scanner.Result, error) {
+	var progress scanner.Progress
+	var progressMu sync.Mutex
+	var onProgress func(scanner.Progress)
+	if progressOut != nil {
+		onProgress = func(update scanner.Progress) {
+			progressMu.Lock()
+			if update.DirectoriesVisited > progress.DirectoriesVisited {
+				progress.DirectoriesVisited = update.DirectoriesVisited
+			}
+			if update.CandidatesFound > progress.CandidatesFound {
+				progress.CandidatesFound = update.CandidatesFound
+			}
+			if update.CandidatesMeasured > progress.CandidatesMeasured {
+				progress.CandidatesMeasured = update.CandidatesMeasured
+			}
+			if update.EstimatedBytes > progress.EstimatedBytes {
+				progress.EstimatedBytes = update.EstimatedBytes
+			}
+			progressMu.Unlock()
+		}
+	}
 	scan, err := scanner.New(scanner.Options{
 		Root:           home,
 		MinAge:         minAge,
 		IgnorePatterns: ignorePatterns,
+		OnProgress:     onProgress,
 	})
 	if err != nil {
 		return scanner.Result{}, err
 	}
-	return scan.Scan(ctx)
+	if progressOut == nil {
+		return scan.Scan(ctx)
+	}
+
+	type scanOutcome struct {
+		result scanner.Result
+		err    error
+	}
+	done := make(chan scanOutcome, 1)
+	go func() {
+		result, err := scan.Scan(ctx)
+		done <- scanOutcome{result: result, err: err}
+	}()
+
+	frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+	renderer := lipgloss.NewRenderer(progressOut)
+	spinnerStyle := renderer.NewStyle().Bold(true).Foreground(lipgloss.Color("#34D399"))
+	render := func(frame int) {
+		progressMu.Lock()
+		current := progress
+		progressMu.Unlock()
+		fmt.Fprintf(progressOut, "\r\033[2K%s Scanning… %d dirs · %d found · ~%s reclaimable",
+			spinnerStyle.Render(frames[frame]), current.DirectoriesVisited,
+			current.CandidatesFound, scanner.FormatBytes(current.EstimatedBytes))
+	}
+
+	frame := 0
+	render(frame)
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			frame = (frame + 1) % len(frames)
+			render(frame)
+		case outcome := <-done:
+			render(frame)
+			fmt.Fprint(progressOut, "\r\033[2K")
+			if outcome.err != nil {
+				fmt.Fprintln(progressOut)
+			}
+			return outcome.result, outcome.err
+		}
+	}
 }
 
-// printScanResult displays grouped totals and sends partial-scan warnings to stderr.
-func printScanResult(cmd *cobra.Command, result scanner.Result) {
-	out := cmd.OutOrStdout()
-	errOut := cmd.ErrOrStderr()
-
+func printPlainScanResult(out, errOut io.Writer, result scanner.Result) {
 	fmt.Fprintf(out, "Scanned %s in %s\n", result.Home, formatDuration(result.DurationMS))
-	fmt.Fprintf(out, "Total reclaimable: %s across %d folders (%d files)\n",
+	fmt.Fprintf(out, "Estimated reclaimable: %s across %d folders (%d files)\n",
 		scanner.FormatGB(result.TotalBytes), result.TotalFolders, result.TotalFiles)
 
 	if len(result.Groups) == 0 {
@@ -320,6 +449,15 @@ func printScanResult(cmd *cobra.Command, result scanner.Result) {
 	}
 }
 
+func outputIsTerminal(output io.Writer) bool {
+	file, ok := output.(*os.File)
+	if !ok {
+		return false
+	}
+	fd := file.Fd()
+	return isatty.IsTerminal(fd) || isatty.IsCygwinTerminal(fd)
+}
+
 // printCleanReport summarizes successful actions and reports each failed path.
 func printCleanReport(cmd *cobra.Command, report cleaner.Report) {
 	out := cmd.OutOrStdout()
@@ -329,7 +467,7 @@ func printCleanReport(cmd *cobra.Command, report cleaner.Report) {
 		if display == "" {
 			display = result.Item.Path
 		}
-		size := scanner.FormatBytes(result.Item.SizeBytes)
+		size := "estimated " + scanner.FormatBytes(result.Item.SizeBytes)
 		if result.Err != nil {
 			fmt.Fprintf(errOut, "failed: %s (%s): %v\n", display, size, result.Err)
 			continue
@@ -343,14 +481,14 @@ func printCleanReport(cmd *cobra.Command, report cleaner.Report) {
 	}
 	switch report.Mode {
 	case cleaner.ModeDryRun:
-		fmt.Fprintf(out, "Dry run: would clean %d folder(s) (%s). No files were changed.\n",
-			report.Succeeded, scanner.FormatGB(report.Bytes))
+		fmt.Fprintf(out, "Dry run: would clean %d folder(s) (estimated %s). No files were changed.\n",
+			report.Succeeded, scanner.FormatBytes(report.Bytes))
 	case cleaner.ModeTrash:
-		fmt.Fprintf(out, "Moved %d folder(s) (%s) to Trash. Empty the Trash to reclaim the space.\n",
-			report.Succeeded, scanner.FormatGB(report.Bytes))
+		fmt.Fprintf(out, "Moved %d folder(s) to Trash (estimated %s). Empty the Trash to reclaim disk space.\n",
+			report.Succeeded, scanner.FormatBytes(report.Bytes))
 	default:
-		fmt.Fprintf(out, "Permanently deleted %d folder(s) (%s).\n",
-			report.Succeeded, scanner.FormatGB(report.Bytes))
+		fmt.Fprintf(out, "Permanently deleted %d folder(s) (estimated %s; actual recovery is not measured).\n",
+			report.Succeeded, scanner.FormatBytes(report.Bytes))
 	}
 	if report.Failed > 0 {
 		fmt.Fprintf(errOut, "%d item(s) failed.\n", report.Failed)

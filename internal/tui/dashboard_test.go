@@ -105,6 +105,40 @@ func TestToggleItemsAndGroupHeaders(t *testing.T) {
 	}
 }
 
+func TestCategoryGroupsCollapseWithoutChangingSelection(t *testing.T) {
+	model := NewModel(testScan(), Options{Trash: true})
+	model = sendKey(model, tea.KeyMsg{Type: tea.KeyDown})
+	model = sendKey(model, tea.KeyMsg{Type: tea.KeySpace})
+
+	model = sendKey(model, tea.KeyMsg{Type: tea.KeyLeft})
+	if len(model.rows) != 3 {
+		t.Fatalf("collapsed rows = %d, want 3", len(model.rows))
+	}
+	if count, _ := model.selectedStats(); count != 1 {
+		t.Fatalf("collapse changed selection count to %d", count)
+	}
+	if strings.Contains(model.View(), "~/work/a/node_modules") {
+		t.Fatal("collapsed category still displays its artifact")
+	}
+
+	model = sendKey(model, tea.KeyMsg{Type: tea.KeyRight})
+	if len(model.rows) != 5 || !strings.Contains(model.View(), "~/work/a/node_modules") {
+		t.Fatalf("expanded category did not restore its artifact:\n%s", model.View())
+	}
+	if count, _ := model.selectedStats(); count != 1 {
+		t.Fatalf("expand changed selection count to %d", count)
+	}
+
+	model = sendKey(model, runeKey('c'))
+	if len(model.rows) != 2 {
+		t.Fatalf("collapse-all rows = %d, want 2", len(model.rows))
+	}
+	model = sendKey(model, runeKey('e'))
+	if len(model.rows) != 5 {
+		t.Fatalf("expand-all rows = %d, want 5", len(model.rows))
+	}
+}
+
 func TestSelectAllNoneAndCursorBounds(t *testing.T) {
 	model := NewModel(testScan(), Options{Trash: true})
 	model = sendKey(model, runeKey('a'))
@@ -238,6 +272,22 @@ func TestModeSpecificWording(t *testing.T) {
 	view := permanent.View()
 	if !strings.Contains(view, "Confirm permanent delete") || !strings.Contains(view, "This cannot be undone.") {
 		t.Errorf("permanent confirmation wording wrong:\n%s", view)
+	}
+}
+
+func TestRemovalModeCanBeChangedBeforeExplicitReview(t *testing.T) {
+	model := NewModel(testScan(), Options{Trash: true})
+	model = sendKey(model, runeKey('m'))
+	if model.opts.Trash || !strings.Contains(model.View(), "PERMANENT") {
+		t.Fatal("m did not switch the selection to permanent deletion")
+	}
+	model = sendKey(model, runeKey('a'))
+	model = sendKey(model, tea.KeyMsg{Type: tea.KeyEnter})
+	if !strings.Contains(model.View(), "Confirm permanent delete") {
+		t.Fatalf("review did not reflect the selected removal mode:\n%s", model.View())
+	}
+	if model.Result().Confirmed {
+		t.Fatal("opening mode-specific review confirmed cleanup")
 	}
 }
 

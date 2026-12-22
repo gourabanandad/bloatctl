@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -336,6 +337,53 @@ func TestScanCanceledContext(t *testing.T) {
 	cancel()
 	if _, err := scan.Scan(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Scan error = %v, want context.Canceled", err)
+	}
+}
+
+func TestScanReportsProgressCounters(t *testing.T) {
+	home := t.TempDir()
+	writeTree(t, filepath.Join(home, "work", "app", "node_modules"), time.Now().Add(-30*24*time.Hour), map[string]string{"x": "x"})
+
+	var mu sync.Mutex
+	var latest Progress
+	scan, err := New(Options{
+		Root:   home,
+		MinAge: 0,
+		OnProgress: func(progress Progress) {
+			mu.Lock()
+			defer mu.Unlock()
+			if progress.DirectoriesVisited > latest.DirectoriesVisited {
+				latest.DirectoriesVisited = progress.DirectoriesVisited
+			}
+			if progress.CandidatesFound > latest.CandidatesFound {
+				latest.CandidatesFound = progress.CandidatesFound
+			}
+			if progress.CandidatesMeasured > latest.CandidatesMeasured {
+				latest.CandidatesMeasured = progress.CandidatesMeasured
+			}
+			if progress.EstimatedBytes > latest.EstimatedBytes {
+				latest.EstimatedBytes = progress.EstimatedBytes
+			}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := scan.Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if latest.DirectoriesVisited < 3 || latest.CandidatesFound != 1 || latest.CandidatesMeasured != 1 {
+		t.Fatalf("progress = %+v, want at least 3 directories and 1 found/measured candidate", latest)
+	}
+	if result.TotalFolders != latest.CandidatesMeasured {
+		t.Fatalf("measured count = %d, result folders = %d", latest.CandidatesMeasured, result.TotalFolders)
+	}
+	if result.TotalBytes != latest.EstimatedBytes {
+		t.Fatalf("estimated bytes = %d, result bytes = %d", latest.EstimatedBytes, result.TotalBytes)
 	}
 }
 

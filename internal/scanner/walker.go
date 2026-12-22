@@ -33,6 +33,19 @@ type Options struct {
 	IgnorePatterns []string
 	// Workers bounds concurrent directory-size calculations.
 	Workers int
+	// OnProgress receives scan counters as the walk and measurements advance.
+	// Calls can happen concurrently and must return quickly.
+	OnProgress func(Progress)
+}
+
+// Progress reports work completed during a scan. Counts are cumulative; the
+// total number of directories is unknown until the walk finishes.
+type Progress struct {
+	DirectoriesVisited int
+	CandidatesFound    int
+	CandidatesMeasured int
+	// EstimatedBytes sums measured sizes for candidates that passed eligibility checks.
+	EstimatedBytes int64
 }
 
 // Candidate is one matched directory and its recursively measured contents.
@@ -82,13 +95,14 @@ func (r Result) AllCandidates() []Candidate {
 
 // Scanner performs one read-only scan.
 type Scanner struct {
-	root      string
-	minAge    time.Duration
-	now       time.Time
-	ignore    []string
-	workers   int
-	registry  *Registry
-	warnLimit int
+	root       string
+	minAge     time.Duration
+	now        time.Time
+	ignore     []string
+	workers    int
+	registry   *Registry
+	warnLimit  int
+	onProgress func(Progress)
 }
 
 // New validates options and creates a Scanner.
@@ -134,13 +148,14 @@ func New(opts Options) (*Scanner, error) {
 		now = time.Now()
 	}
 	return &Scanner{
-		root:      absRoot,
-		minAge:    opts.MinAge,
-		now:       now,
-		ignore:    append([]string(nil), opts.IgnorePatterns...),
-		workers:   workers,
-		registry:  NewRegistry(),
-		warnLimit: maxRecordedWarnings,
+		root:       absRoot,
+		minAge:     opts.MinAge,
+		now:        now,
+		ignore:     append([]string(nil), opts.IgnorePatterns...),
+		workers:    workers,
+		registry:   NewRegistry(),
+		warnLimit:  maxRecordedWarnings,
+		onProgress: opts.OnProgress,
 	}, nil
 }
 
@@ -197,6 +212,18 @@ func (s *Scanner) Scan(ctx context.Context) (Result, error) {
 	var workers sync.WaitGroup
 	var mu sync.Mutex
 	var candidates []Candidate
+	var progressMu sync.Mutex
+	progress := Progress{}
+	reportProgress := func(update func(*Progress)) {
+		if s.onProgress == nil {
+			return
+		}
+		progressMu.Lock()
+		update(&progress)
+		snapshot := progress
+		progressMu.Unlock()
+		s.onProgress(snapshot)
+	}
 
 	launchMeasure := func(dirPath string, rule Rule) error {
 		select {
@@ -208,6 +235,9 @@ func (s *Scanner) Scan(ctx context.Context) (Result, error) {
 		go func() {
 			defer workers.Done()
 			defer func() { <-semaphore }()
+			defer reportProgress(func(progress *Progress) {
+				progress.CandidatesMeasured++
+			})
 
 			stats, err := measureTree(ctx, dirPath)
 			if err != nil {
@@ -219,6 +249,9 @@ func (s *Scanner) Scan(ctx context.Context) (Result, error) {
 			if rule.AgeSensitive && !s.isStale(stats.newest) {
 				return
 			}
+			reportProgress(func(progress *Progress) {
+				progress.EstimatedBytes += stats.size
+			})
 			ageDays := 0.0
 			if !stats.newest.IsZero() && s.now.After(stats.newest) {
 				ageDays = s.now.Sub(stats.newest).Hours() / 24
@@ -259,6 +292,9 @@ func (s *Scanner) Scan(ctx context.Context) (Result, error) {
 		if !entry.IsDir() {
 			return nil
 		}
+		reportProgress(func(progress *Progress) {
+			progress.DirectoriesVisited++
+		})
 
 		ignoreStack.Prune(current)
 
@@ -299,6 +335,9 @@ func (s *Scanner) Scan(ctx context.Context) (Result, error) {
 		if !matched {
 			return nil
 		}
+		reportProgress(func(progress *Progress) {
+			progress.CandidatesFound++
+		})
 
 		// Schedule measurement without descending further. This guarantees a
 		// matched junk directory is never searched for nested candidates.

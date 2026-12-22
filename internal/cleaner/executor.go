@@ -65,6 +65,18 @@ type Report struct {
 	Failed    int
 }
 
+// Progress is a point-in-time update from an ExecuteWithProgress call.
+type Progress struct {
+	Current        Item
+	CurrentDone    bool
+	CurrentErr     error
+	Total          int
+	Completed      int
+	Succeeded      int
+	Failed         int
+	EstimatedBytes int64
+}
+
 // HasErrors reports whether any item failed.
 func (r Report) HasErrors() bool { return r.Failed > 0 }
 
@@ -157,6 +169,13 @@ func New(opts Options) (*Executor, error) {
 // report and do not stop later items. A canceled context stops the run and is
 // returned as the second value.
 func (e *Executor) Execute(ctx context.Context, items []Item) (Report, error) {
+	return e.ExecuteWithProgress(ctx, items, nil)
+}
+
+// ExecuteWithProgress processes items in order and reports the current item
+// before and after each operation. Callback updates are synchronous and should
+// return quickly.
+func (e *Executor) ExecuteWithProgress(ctx context.Context, items []Item, onProgress func(Progress)) (Report, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -165,14 +184,29 @@ func (e *Executor) Execute(ctx context.Context, items []Item) (Report, error) {
 		if err := ctx.Err(); err != nil {
 			return report, err
 		}
+		if onProgress != nil {
+			onProgress(Progress{
+				Current: item, Total: len(items), Completed: len(report.Results),
+				Succeeded: report.Succeeded, Failed: report.Failed,
+				EstimatedBytes: report.Bytes,
+			})
+		}
 		result := e.executeOne(ctx, item)
 		report.Results = append(report.Results, result)
 		if result.Err != nil {
 			report.Failed++
-			continue
+		} else {
+			report.Succeeded++
+			report.Bytes += item.SizeBytes
 		}
-		report.Succeeded++
-		report.Bytes += item.SizeBytes
+		if onProgress != nil {
+			onProgress(Progress{
+				Current: item, CurrentDone: true, CurrentErr: result.Err,
+				Total: len(items), Completed: len(report.Results),
+				Succeeded: report.Succeeded, Failed: report.Failed,
+				EstimatedBytes: report.Bytes,
+			})
+		}
 	}
 	return report, nil
 }

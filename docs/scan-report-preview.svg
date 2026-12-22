@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800" role="img" aria-labelledby="title description">
+  <title id="title">bloatctl scan dashboard preview</title>
+  <desc id="description">A two-column terminal dashboard with scan metrics, sortable category summaries, beginner-friendly explanations, and a shortcut to cleanup selection. Scanning itself is read-only.</desc>
+  <rect width="1280" height="800" rx="28" fill="#080d18"/>
+  <rect x="22" y="22" width="1236" height="756" rx="18" fill="#0f172a" stroke="#334155" stroke-width="2"/>
+  <circle cx="58" cy="58" r="8" fill="#fb7185"/>
+  <circle cx="86" cy="58" r="8" fill="#fbbf24"/>
+  <circle cx="114" cy="58" r="8" fill="#34d399"/>
+  <text x="640" y="64" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="17">./bloatctl scan</text>
+
+  <text x="76" y="120" fill="#c4b5fd" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="26" font-weight="700">bloatctl</text>
+  <text x="204" y="120" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="20">│ Developer Resource Manager</text>
+  <text x="1192" y="120" text-anchor="end" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="16">v0.2</text>
+  <path d="M76 140H1204" stroke="#334155" stroke-width="2"/>
+  <text x="78" y="174" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="16" font-weight="700">● Scan complete</text>
+  <text x="270" y="174" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="16">Scanned: /home/alex · Duration: 1.24s</text>
+
+  <rect x="76" y="194" width="268" height="86" rx="12" fill="#111827" stroke="#34d399" stroke-width="2"/>
+  <rect x="358" y="194" width="268" height="86" rx="12" fill="#111827" stroke="#60a5fa" stroke-width="2"/>
+  <rect x="640" y="194" width="268" height="86" rx="12" fill="#111827" stroke="#38bdf8" stroke-width="2"/>
+  <rect x="922" y="194" width="282" height="86" rx="12" fill="#111827" stroke="#a78bfa" stroke-width="2"/>
+  <text x="98" y="230" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="25" font-weight="700">8.43 GB</text>
+  <text x="98" y="258" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="15">Potential recovery · estimate</text>
+  <text x="380" y="230" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="25" font-weight="700">5</text>
+  <text x="380" y="258" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="15">Categories</text>
+  <text x="662" y="230" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="25" font-weight="700">12</text>
+  <text x="662" y="258" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="15">Folders</text>
+  <text x="944" y="230" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="25" font-weight="700">18,204</text>
+  <text x="944" y="258" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="15">Files</text>
+
+  <rect x="76" y="302" width="676" height="404" rx="14" fill="#111827" stroke="#475569" stroke-width="2"/>
+  <rect x="772" y="302" width="432" height="404" rx="14" fill="#111827" stroke="#475569" stroke-width="2"/>
+  <text x="102" y="340" fill="#7dd3fc" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="19" font-weight="700">Disk Usage by Category</text>
+  <text x="726" y="340" text-anchor="end" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="16">Total: 8.43 GB</text>
+
+  <rect x="92" y="360" width="644" height="78" rx="9" fill="#172033"/>
+  <text x="112" y="390" fill="#67e8f9" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="18" font-weight="700">› ▾ JS  JavaScript / Node.js</text>
+  <text x="718" y="390" text-anchor="end" fill="#60a5fa" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="18" font-weight="700">3.81 GB</text>
+  <text x="112" y="414" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="14">Installed packages and build caches used by projects.</text>
+  <rect x="112" y="423" width="254" height="5" rx="2" fill="#34d399"/>
+  <rect x="366" y="423" width="350" height="5" rx="2" fill="#334155"/>
+
+  <text x="112" y="474" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="17">▾ Py  Python</text>
+  <text x="718" y="474" text-anchor="end" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="17">1.21 GB</text>
+  <text x="112" y="498" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="14">Package downloads, bytecode, test data, and environments.</text>
+  <rect x="112" y="507" width="80" height="5" rx="2" fill="#34d399"/>
+  <rect x="192" y="507" width="524" height="5" rx="2" fill="#334155"/>
+
+  <text x="112" y="554" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="17">▾ ☕ Java / Kotlin (JVM)</text>
+  <text x="718" y="554" text-anchor="end" fill="#60a5fa" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="17">2.47 GB</text>
+  <text x="112" y="578" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="14">Downloaded dependencies and generated build files.</text>
+  <rect x="112" y="587" width="164" height="5" rx="2" fill="#34d399"/>
+  <rect x="276" y="587" width="440" height="5" rx="2" fill="#334155"/>
+
+  <text x="112" y="634" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="17">▾ R  Rust</text>
+  <text x="718" y="634" text-anchor="end" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="17">940 MB</text>
+  <text x="112" y="658" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="14">Cargo downloads crates and keeps compiled build output.</text>
+
+  <text x="798" y="340" fill="#67e8f9" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="20" font-weight="700">JS  JavaScript / Node.js</text>
+  <text x="798" y="366" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="15">3.81 GB · 4 folders · 8,200 files</text>
+  <text x="798" y="404" fill="#7dd3fc" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="15" font-weight="700">WHAT IS THIS?</text>
+  <text x="798" y="428" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="14">Projects keep installed packages and</text>
+  <text x="798" y="449" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="14">build caches to run and compile apps.</text>
+  <text x="798" y="482" fill="#fbbf24" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="15" font-weight="700">IF YOU REMOVE IT</text>
+  <text x="798" y="506" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="14">A future install may download packages</text>
+  <text x="798" y="527" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="14">again and take longer.</text>
+  <text x="798" y="560" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="14" font-weight="700">SAFETY · no automatic cleanup</text>
+  <text x="798" y="582" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="13">Trash is the clean default; restore until emptied.</text>
+  <text x="798" y="614" fill="#7dd3fc" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="14" font-weight="700">TOP CANDIDATES BY SIZE</text>
+  <text x="798" y="638" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="13">2.40 GB  ~/work/storefront/node_modules</text>
+  <text x="798" y="658" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="13">1.41 GB  ~/work/api/node_modules</text>
+  <text x="798" y="687" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="14" font-weight="700">Press C to review cleanup selection</text>
+
+  <text x="78" y="744" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="14">↑/↓ categories · Enter details · Space fold/unfold · s sort · C review cleanup · ? help · q quit</text>
+  <text x="1202" y="744" text-anchor="end" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="13">Read-only scan · sizes are estimates</text>
+</svg>

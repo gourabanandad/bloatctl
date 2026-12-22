@@ -55,10 +55,11 @@ const (
 
 // Model is the Bubble Tea model for selecting cleanup candidates.
 type Model struct {
-	scan     scanner.Result
-	opts     Options
-	rows     []row
-	selected map[string]bool
+	scan      scanner.Result
+	opts      Options
+	rows      []row
+	collapsed map[int]bool
+	selected  map[string]bool
 
 	cursor    int
 	offset    int
@@ -70,39 +71,48 @@ type Model struct {
 }
 
 var (
-	titleStyle    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("231")).Background(lipgloss.Color("62")).Padding(0, 1)
-	headerStyle   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("39"))
-	selectedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("42"))
-	partialStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
+	titleStyle    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#F8FAFC")).Background(lipgloss.Color("#6D28D9")).Padding(0, 1)
+	headerStyle   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#7DD3FC"))
+	selectedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#34D399"))
+	partialStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("#FBBF24"))
 	summaryStyle  = lipgloss.NewStyle().Bold(true)
-	mutedStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
-	warningStyle  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("214"))
-	dangerStyle   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("196"))
-	boxStyle      = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("62")).Padding(1, 2)
+	mutedStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("#94A3B8"))
+	warningStyle  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FBBF24"))
+	dangerStyle   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#F87171"))
+	boxStyle      = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("#475569")).Padding(1, 2)
 )
 
 // NewModel builds a dashboard model with no folders selected.
 func NewModel(scan scanner.Result, opts Options) Model {
 	model := Model{
-		scan:     scan,
-		opts:     opts,
-		selected: make(map[string]bool),
-		width:    defaultWidth,
-		height:   defaultHeight,
+		scan:      scan,
+		opts:      opts,
+		collapsed: make(map[int]bool),
+		selected:  make(map[string]bool),
+		width:     defaultWidth,
+		height:    defaultHeight,
 	}
-	for groupIndex, group := range scan.Groups {
-		model.rows = append(model.rows, row{
+	model.rebuildRows()
+	return model
+}
+
+func (m *Model) rebuildRows() {
+	m.rows = nil
+	for groupIndex, group := range m.scan.Groups {
+		m.rows = append(m.rows, row{
 			kind: rowHeader, group: groupIndex, size: group.SizeBytes,
 			label: fmt.Sprintf("%s (%d folders)", group.Toolchain, len(group.Candidates)),
 		})
+		if m.collapsed[groupIndex] {
+			continue
+		}
 		for itemIndex, candidate := range group.Candidates {
-			model.rows = append(model.rows, row{
+			m.rows = append(m.rows, row{
 				kind: rowItem, group: groupIndex, item: itemIndex,
 				path: candidate.Path, size: candidate.SizeBytes, label: candidate.DisplayPath,
 			})
 		}
 	}
-	return model
 }
 
 // Init implements tea.Model.
@@ -152,6 +162,16 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			m.setCursor(0)
 		case "end", "G":
 			m.setCursor(len(m.rows) - 1)
+		case "left":
+			m.setCurrentGroupCollapsed(true)
+		case "right":
+			m.setCurrentGroupCollapsed(false)
+		case "x", "X":
+			m.toggleCurrentGroupCollapsed()
+		case "e", "E":
+			m.setAllGroupsCollapsed(false)
+		case "c", "C":
+			m.setAllGroupsCollapsed(true)
 		case " ", "space":
 			if len(m.rows) > 0 && m.cursor >= 0 && m.cursor < len(m.rows) {
 				m.toggleRow(m.rows[m.cursor])
@@ -163,6 +183,15 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		case "n", "N":
 			m.selectAll(false)
 			m.status = ""
+		case "m", "M":
+			if !m.opts.DryRun {
+				m.opts.Trash = !m.opts.Trash
+				if m.opts.Trash {
+					m.status = "Removal mode: move selected folders to Trash."
+				} else {
+					m.status = "Removal mode: permanently delete selected folders."
+				}
+			}
 		case "enter":
 			if m.selectedCount() == 0 {
 				m.status = "Select at least one folder first."
@@ -227,6 +256,71 @@ func (m *Model) clampOffset() {
 	if m.offset < 0 {
 		m.offset = 0
 	}
+}
+
+func (m *Model) currentRow() (row, bool) {
+	if m.cursor < 0 || m.cursor >= len(m.rows) {
+		return row{}, false
+	}
+	return m.rows[m.cursor], true
+}
+
+func (m *Model) setCurrentGroupCollapsed(collapsed bool) {
+	current, ok := m.currentRow()
+	if !ok {
+		return
+	}
+	m.setGroupCollapsed(current.group, collapsed)
+}
+
+func (m *Model) toggleCurrentGroupCollapsed() {
+	current, ok := m.currentRow()
+	if !ok || current.group < 0 || current.group >= len(m.scan.Groups) {
+		return
+	}
+	m.setGroupCollapsed(current.group, !m.collapsed[current.group])
+}
+
+func (m *Model) setGroupCollapsed(group int, collapsed bool) {
+	if group < 0 || group >= len(m.scan.Groups) || m.collapsed[group] == collapsed {
+		return
+	}
+	target, hasTarget := m.currentRow()
+	m.collapsed[group] = collapsed
+	m.rebuildRows()
+	m.restoreCursor(target, hasTarget)
+	m.status = ""
+	m.clampOffset()
+}
+
+func (m *Model) setAllGroupsCollapsed(collapsed bool) {
+	target, hasTarget := m.currentRow()
+	for group := range m.scan.Groups {
+		m.collapsed[group] = collapsed
+	}
+	m.rebuildRows()
+	m.restoreCursor(target, hasTarget)
+	m.status = ""
+	m.clampOffset()
+}
+
+func (m *Model) restoreCursor(target row, hasTarget bool) {
+	if hasTarget && target.kind == rowItem && m.collapsed[target.group] {
+		target = row{kind: rowHeader, group: target.group}
+	}
+	if hasTarget {
+		for index, candidate := range m.rows {
+			if candidate.kind == target.kind && candidate.group == target.group && candidate.item == target.item {
+				m.cursor = index
+				return
+			}
+		}
+	}
+	if len(m.rows) == 0 {
+		m.cursor = 0
+		return
+	}
+	m.cursor = min(target.group, len(m.rows)-1)
 }
 
 func (m *Model) toggleRow(r row) {
@@ -321,9 +415,6 @@ func (m Model) renderWidth() int {
 	if width < 20 {
 		width = 20
 	}
-	if width > 200 {
-		width = 200
-	}
 	return width
 }
 
@@ -332,7 +423,32 @@ func (m Model) listHeight() int {
 	if height <= 0 {
 		height = defaultHeight
 	}
-	visible := height - 6 // title, summary, blank, blank, status, footer
+	width := m.renderWidth()
+	title := lipgloss.Width(titleStyle.Render("bloatctl clean"))
+	mode := "TRASH  selected folders move to XDG Trash"
+	if m.opts.DryRun {
+		mode = "DRY RUN  no files will be changed"
+	} else if !m.opts.Trash {
+		mode = "PERMANENT  selected folders are deleted"
+	}
+	titleLines := 1
+	if title+lipgloss.Width(mode)+2 > width {
+		titleLines = 2
+	}
+	selectedCount, selectedBytes := m.selectedStats()
+	summary := fmt.Sprintf("Total reclaimable: %s across %d folders   |   Selected: %s (%d folders)",
+		scanner.FormatGB(m.scan.TotalBytes), m.scan.TotalFolders,
+		scanner.FormatGB(selectedBytes), selectedCount)
+	summaryLines := len(strings.Split(wrapText(summary, width), "\n"))
+	footer := "Space select · ←/→ fold · e expand · c collapse · a all · n none · Enter review · q quit"
+	if !m.opts.DryRun {
+		footer = "Space select · ←/→ fold · e expand · c collapse · a all · n none · m mode · Enter review · q quit"
+	}
+	if len(m.rows) > 0 {
+		footer += fmt.Sprintf("   [rows 1-%d of %d]", len(m.rows), len(m.rows))
+	}
+	footerLines := len(strings.Split(wrapText(footer, width), "\n"))
+	visible := height - titleLines - summaryLines - 3 - footerLines
 	if visible < 3 {
 		visible = 3
 	}
@@ -353,19 +469,26 @@ func (m Model) listView() string {
 
 	var lines []string
 	title := titleStyle.Render("bloatctl clean")
+	var modeLabel, modeDetail string
+	var modeStyle lipgloss.Style
 	switch {
 	case m.opts.DryRun:
-		title += "  " + warningStyle.Render("DRY RUN") + " " + mutedStyle.Render("no files will be changed")
+		modeLabel, modeDetail, modeStyle = "DRY RUN", "no files will be changed", warningStyle
 	case m.opts.Trash:
-		title += "  " + selectedStyle.Render("TRASH") + " " + mutedStyle.Render("selected folders move to XDG Trash")
+		modeLabel, modeDetail, modeStyle = "TRASH", "selected folders move to XDG Trash", selectedStyle
 	default:
-		title += "  " + dangerStyle.Render("PERMANENT") + " " + mutedStyle.Render("selected folders are deleted")
+		modeLabel, modeDetail, modeStyle = "PERMANENT", "selected folders are deleted", dangerStyle
 	}
-	lines = append(lines, title)
+	modeLine := modeStyle.Render(modeLabel + "  " + modeDetail)
+	if lipgloss.Width(title)+lipgloss.Width(modeLine)+2 <= width {
+		lines = append(lines, title+"  "+modeLine)
+	} else {
+		lines = append(lines, title, modeStyle.Render(wrapText(modeLabel+"  "+modeDetail, width)))
+	}
 	summary := fmt.Sprintf("Total reclaimable: %s across %d folders   |   Selected: %s (%d folders)",
 		scanner.FormatGB(m.scan.TotalBytes), m.scan.TotalFolders,
 		scanner.FormatGB(selectedBytes), selectedCount)
-	lines = append(lines, summaryStyle.Render(summary), "")
+	lines = append(lines, summaryStyle.Render(wrapText(summary, width)), "")
 
 	visible := m.listHeight()
 	if len(m.rows) == 0 {
@@ -381,15 +504,18 @@ func (m Model) listView() string {
 	}
 	lines = append(lines, "")
 	if m.status != "" {
-		lines = append(lines, warningStyle.Render(m.status))
+		lines = append(lines, warningStyle.Render(wrapText(m.status, width)))
 	} else {
 		lines = append(lines, "")
 	}
-	footer := "Space: toggle | a: all | n: none | Enter: review | q: quit"
+	footer := "Space select · ←/→ fold · e expand · c collapse · a all · n none · Enter review · q quit"
+	if !m.opts.DryRun {
+		footer = "Space select · ←/→ fold · e expand · c collapse · a all · n none · m mode · Enter review · q quit"
+	}
 	if len(m.rows) > visible {
 		footer += fmt.Sprintf("   [rows %d-%d of %d]", m.offset+1, min(m.offset+visible, len(m.rows)), len(m.rows))
 	}
-	lines = append(lines, mutedStyle.Render(footer))
+	lines = append(lines, mutedStyle.Render(wrapText(footer, width)))
 	return strings.Join(lines, "\n")
 }
 
@@ -403,7 +529,11 @@ func (m Model) renderRow(index, width int) string {
 	case rowHeader:
 		selected, total := m.groupSelection(r.group)
 		checkbox, state = checkboxFor(selected, total)
-		left = fmt.Sprintf("%s %s", checkbox, r.label)
+		indicator := "▾"
+		if m.collapsed[r.group] {
+			indicator = "▸"
+		}
+		left = fmt.Sprintf("%s %s %s", checkbox, indicator, r.label)
 	case rowItem:
 		if m.selected[r.path] {
 			checkbox, state = "[x]", "all"
@@ -434,19 +564,19 @@ func (m Model) renderRow(index, width int) string {
 	style := lipgloss.NewStyle()
 	switch state {
 	case "all":
-		style = style.Foreground(lipgloss.Color("42"))
+		style = style.Foreground(lipgloss.Color("#34D399"))
 	case "partial":
-		style = style.Foreground(lipgloss.Color("214"))
+		style = style.Foreground(lipgloss.Color("#FBBF24"))
 	default:
 		if r.kind == rowHeader {
-			style = style.Foreground(lipgloss.Color("39")).Bold(true)
+			style = style.Foreground(lipgloss.Color("#7DD3FC")).Bold(true)
 		}
 	}
 	if r.kind == rowHeader && state == "all" {
 		style = style.Bold(true)
 	}
 	if isCursor {
-		style = style.Background(lipgloss.Color("237")).Bold(true)
+		style = style.Background(lipgloss.Color("#1E293B")).Bold(true)
 	}
 	return style.Render(line)
 }
@@ -479,8 +609,8 @@ func (m Model) confirmView() string {
 	}
 
 	boxWidth := m.renderWidth() - 6
-	if boxWidth < 44 {
-		boxWidth = 44
+	if boxWidth < 20 {
+		boxWidth = 20
 	}
 	if boxWidth > 86 {
 		boxWidth = 86
@@ -488,12 +618,21 @@ func (m Model) confirmView() string {
 
 	var lines []string
 	lines = append(lines, headerStyle.Render(title), "")
-	lines = append(lines, actionStyle.Render(truncateRunes(action, boxWidth-4)))
+	lines = append(lines, actionStyle.Render(wrapText(action, boxWidth-4)))
 	if detail != "" {
-		lines = append(lines, mutedStyle.Render(truncateRunes(detail, boxWidth-4)))
+		lines = append(lines, mutedStyle.Render(wrapText(detail, boxWidth-4)))
+	}
+	if !m.opts.DryRun {
+		lines = append(lines, mutedStyle.Render(wrapText("Listed sizes are estimates; actual disk-space recovery can differ.", boxWidth-4)))
 	}
 	lines = append(lines, "", summaryStyle.Render("Selected folders:"))
 	maxShown := len(selected)
+	if visible := (m.height - 15) / 2; visible < maxShown {
+		maxShown = visible
+	}
+	if maxShown < 1 && len(selected) > 0 {
+		maxShown = 1
+	}
 	if maxShown > 10 {
 		maxShown = 10
 	}
@@ -504,7 +643,7 @@ func (m Model) confirmView() string {
 	if len(selected) > maxShown {
 		lines = append(lines, mutedStyle.Render(fmt.Sprintf("  ... and %d more", len(selected)-maxShown)))
 	}
-	lines = append(lines, "", warningStyle.Render("Press y to confirm, n or esc to go back, q to cancel."))
+	lines = append(lines, "", warningStyle.Render(wrapText("Press y to confirm, n or esc to go back, q to cancel.", boxWidth-4)))
 	return "\n" + boxStyle.Render(strings.Join(lines, "\n")) + "\n"
 }
 

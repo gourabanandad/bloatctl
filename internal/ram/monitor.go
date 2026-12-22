@@ -174,6 +174,18 @@ func (m *Monitor) Paused() []Process {
 	return processes
 }
 
+// EligibleProcesses returns the platform's current same-user allowlisted
+// background processes. It does not change their state.
+func (m *Monitor) EligibleProcesses() ([]Process, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	processes, err := m.platform.FindHogs()
+	if err != nil {
+		return nil, fmt.Errorf("find eligible background processes: %w", err)
+	}
+	return processes, nil
+}
+
 // Step performs one sample and any resulting pause or resume action.
 func (m *Monitor) Step() (Stats, error) {
 	m.mu.Lock()
