@@ -1,0 +1,118 @@
+# bloatctl
+
+`bloatctl` is a Go 1.22+ CLI/TUI for reclaiming stale developer disk space and
+preventing high-memory Linux desktop freezes.
+
+It has three commands:
+
+- `scan` performs a read-only, concurrent scan of developer artifacts and
+  global caches, groups results by toolchain, and reports total reclaimable GB.
+- `clean` opens a Bubble Tea and Lipgloss checkbox dashboard, requires an
+  explicit confirmation before any deletion, and moves selected folders to the
+  XDG Trash by default.
+- `guard` polls `/proc/meminfo` every 3 seconds, pauses only allowlisted
+  background apps at or above 85% memory usage, resumes them below 70%, and
+  always resumes them on `SIGINT` or `SIGTERM`.
+
+## Dependencies and build
+
+```sh
+go get github.com/charmbracelet/bubbletea@v1.3.4 \
+  github.com/charmbracelet/lipgloss@v1.1.0 \
+  github.com/spf13/cobra@v1.10.2 \
+  github.com/mattn/go-isatty@v0.0.20
+go mod tidy
+go build -o bloatctl ./cmd/bloatctl
+```
+
+Cross-platform compile checks:
+
+```sh
+GOOS=darwin GOARCH=amd64 go build ./...
+GOOS=windows GOARCH=amd64 go build ./...
+```
+
+The Linux RAM backend lives in `internal/ram/rescue_linux.go`. Stubs for
+`darwin` and `windows` return `ErrUnsupportedPlatform`, so new OS backends can
+be added without changing the monitor state machine or CLI.
+
+## Commands
+
+```sh
+./bloatctl scan
+./bloatctl scan --min-age-days 30 --json
+
+./bloatctl clean
+./bloatctl clean --dry-run
+./bloatctl clean --permanent
+./bloatctl clean --trash=false
+
+./bloatctl guard
+./bloatctl guard --high 85 --low 70 --interval 3s
+```
+
+### Scan behavior
+
+- Uses `filepath.WalkDir` and skips matched junk directories immediately with
+  `filepath.SkipDir`.
+- Never traverses `.git`, `.ssh`, `proc`, `sys`, or Trash directories.
+- Reports project artifacts such as `node_modules`, `.venv`, `target`, and
+  `build` only when their newest entry is at least `min_age_days` old (default
+  14). Global caches such as `~/.npm`, `~/.cache/pip`, `~/.gradle/caches`, and
+  `~/.cargo/registry` are always eligible.
+- Never follows symlinks while walking.
+- Respects `.bloatignore` files in any directory and the `ignore` list in the
+  JSON config. An invalid ignore rule fails closed by skipping that subtree; an
+  invalid `.bloatignore` at the scan root aborts the scan.
+
+### Clean safety
+
+- The dashboard groups rows by toolchain. `Space` toggles a folder or an entire
+  group, `a` selects all, `n` selects none, `Enter` opens the review screen,
+  and only `y` confirms. `n`/`esc` goes back and `q`/`Ctrl+C` cancels.
+- Dry-run validates targets and says what would happen without changing files.
+- Trash mode defaults to `$XDG_DATA_HOME/Trash` when `XDG_DATA_HOME` is
+  absolute, otherwise `~/.local/share/Trash`. It writes XDG `.trashinfo`
+  metadata, handles filename collisions, and falls back to copy-and-remove when
+  the Trash is on another filesystem.
+- Targets must be real directories strictly inside the user's home directory.
+  The cleaner rejects files, symlinks (including symlinked parent directories),
+  protected components, and the Trash directory. Per-item failures are reported
+  without stopping later items.
+
+### Guard behavior
+
+- Polls `/proc/meminfo` every 3 seconds by default (configurable).
+- At `>= 85%` used memory (configurable), pauses only `chrome`, `brave`,
+  `firefox`, `slack`, `discord`, and `spotify` processes with PID `> 1000`,
+  the same real UID as the guard, a non-zombie/non-stopped state, and a
+  rechecked process start time and owner immediately before signaling.
+- Uses `SIGSTOP` and `SIGCONT` directly.
+- Does not target IDEs, terminals, shells, or system daemons: selection uses an
+  exact executable allowlist.
+- Resumes all processes paused by the guard when usage drops below the low
+  threshold (70% by default). `SIGINT` and `SIGTERM` cancel polling and the
+  monitor resumes every process it paused before exiting.
+
+## Configuration
+
+Optional JSON config lives at `--config <path>`, or
+`$XDG_CONFIG_HOME/bloatctl/config.json`, or
+`~/.config/bloatctl/config.json` when `XDG_CONFIG_HOME` is unset. Missing config
+uses defaults; unknown fields and invalid values are errors.
+
+```json
+{
+  "min_age_days": 14,
+  "guard": {
+    "high_percent": 85,
+    "low_percent": 70,
+    "poll_interval_seconds": 3
+  },
+  "ignore": ["~/work/keep-this", "generated"]
+}
+```
+
+Ignore patterns support comments, blank lines, `!` negation, trailing `/` for
+directory-only rules, patterns anchored by `/`, `**` path segments, and
+base-name patterns that match at any depth below the ignore file.

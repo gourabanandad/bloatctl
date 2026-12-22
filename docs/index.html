@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta
+      name="description"
+      content="bloatctl safely finds stale developer caches and helps Linux desktops recover from high memory pressure."
+    >
+    <meta name="theme-color" content="#101716">
+    <title>bloatctl — reclaim space, stay responsive</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="#top" aria-label="bloatctl home">
+        <span class="brand-mark" aria-hidden="true">b</span>
+        <span>bloatctl</span>
+      </a>
+      <nav aria-label="Main navigation">
+        <a href="#features">Features</a>
+        <a href="#commands">Commands</a>
+        <a href="#safety">Safety</a>
+        <a href="#configuration">Configuration</a>
+      </nav>
+      <a class="header-link" href="#get-started">Get started <span aria-hidden="true">↗</span></a>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="status-dot"></span> Developer disk + memory tool</p>
+          <h1>Make room.<br><span>Stay in flow.</span></h1>
+          <p class="hero-description">
+            Find stale build output and developer caches. When Linux memory gets
+            tight, pause selected background apps and resume them automatically.
+          </p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#get-started">Build from source</a>
+            <a class="button button-secondary" href="#commands">Explore commands</a>
+          </div>
+          <p class="hero-note">Go 1.22+ · Linux RAM guard · No background service required</p>
+        </div>
+
+        <div class="terminal" aria-label="Example bloatctl scan output">
+          <div class="terminal-bar">
+            <span></span><span></span><span></span>
+            <p>bloatctl — preview</p>
+          </div>
+          <pre><code><span class="prompt">$</span> bloatctl scan
+
+JavaScript / Node.js
+  1.42 GB  ~/work/store/node_modules
+  820 MB   ~/.npm
+
+Python
+  2.10 GB  ~/.cache/pip
+
+<span class="terminal-total">Total reclaimable: 4.34 GB</span>
+
+<span class="terminal-comment"># Scan only. Nothing removed.</span></code></pre>
+        </div>
+      </section>
+
+      <section class="proof-row" aria-label="Default safety settings">
+        <div><strong>14 days</strong><span>project artifact age gate</span></div>
+        <div><strong>85% / 70%</strong><span>RAM pause / resume thresholds</span></div>
+        <div><strong>Trash first</strong><span>cleanup default</span></div>
+      </section>
+
+      <section class="section" id="features">
+        <div class="section-heading">
+          <p class="eyebrow">One small tool, two practical jobs</p>
+          <h2>Less disk clutter.<br>Fewer memory freezes.</h2>
+        </div>
+        <div class="feature-grid">
+          <article class="feature-card">
+            <div class="card-icon" aria-hidden="true">⌕</div>
+            <p class="card-label">01 / Discover</p>
+            <h3>See what takes space</h3>
+            <p>
+              Scan common project outputs and shared caches. Results show exact
+              byte totals, age, and toolchain without changing files.
+            </p>
+          </article>
+          <article class="feature-card">
+            <div class="card-icon" aria-hidden="true">▣</div>
+            <p class="card-label">02 / Review</p>
+            <h3>Choose what to clean</h3>
+            <p>
+              Review folders in an interactive dashboard. Trash is the default;
+              permanent deletion needs an explicit option and confirmation.
+            </p>
+          </article>
+          <article class="feature-card">
+            <div class="card-icon" aria-hidden="true">↕</div>
+            <p class="card-label">03 / Recover</p>
+            <h3>Keep Linux responsive</h3>
+            <p>
+              At high memory use, pause only allowlisted background apps. Resume
+              them below the low threshold or when the guard exits.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section command-section" id="commands">
+        <div class="section-heading">
+          <p class="eyebrow">A clear command for each job</p>
+          <h2>Start with a preview.</h2>
+        </div>
+        <div class="command-list">
+          <article class="command-row">
+            <div>
+              <h3>Scan</h3>
+              <p>Read-only preview, grouped by toolchain.</p>
+            </div>
+            <pre><code>bloatctl scan
+bloatctl scan --min-age-days 30 --json</code></pre>
+          </article>
+          <article class="command-row">
+            <div>
+              <h3>Clean</h3>
+              <p>Select folders and confirm before cleanup.</p>
+            </div>
+            <pre><code>bloatctl clean
+bloatctl clean --dry-run
+bloatctl clean --permanent</code></pre>
+          </article>
+          <article class="command-row">
+            <div>
+              <h3>Guard</h3>
+              <p>Run the RAM monitor in the foreground.</p>
+            </div>
+            <pre><code>bloatctl guard
+bloatctl guard --high 85 --low 70 --interval 3s</code></pre>
+          </article>
+        </div>
+      </section>
+
+      <section class="safety-section" id="safety">
+        <div class="safety-copy">
+          <p class="eyebrow">Safety is part of the workflow</p>
+          <h2>Preview first.<br>Keep control.</h2>
+          <p>
+            The scanner does not follow symlinks or enter protected directories.
+            The cleaner validates every selected target. The RAM guard uses a
+            narrow process allowlist and tracks only processes it paused.
+          </p>
+        </div>
+        <ul class="safety-list">
+          <li><span>✓</span> Scan never deletes files</li>
+          <li><span>✓</span> Project outputs must be stale</li>
+          <li><span>✓</span> Cleanup defaults to XDG Trash</li>
+          <li><span>✓</span> IDEs and terminals stay untouched</li>
+          <li><span>✓</span> Paused apps resume on shutdown</li>
+        </ul>
+      </section>
+
+      <section class="section config-section" id="configuration">
+        <div class="section-heading">
+          <p class="eyebrow">Tune defaults, protect projects</p>
+          <h2>Configuration stays simple.</h2>
+          <p>
+            Use <code>--config</code> to choose a file, or place it at
+            <code>~/.config/bloatctl/config.json</code>.
+          </p>
+        </div>
+        <pre class="config-code"><code>{
+  "min_age_days": 14,
+  "guard": {
+    "high_percent": 85,
+    "low_percent": 70,
+    "poll_interval_seconds": 3
+  },
+  "ignore": ["~/work/keep-this", "generated"]
+}</code></pre>
+        <p class="config-note">
+  Add <code>.bloatignore</code> files to projects. Patterns support
+  comments, negation, <code>**</code>, directory rules, and base-name matches.
+        </p>
+      </section>
+
+      <section class="get-started" id="get-started">
+        <p class="eyebrow">Get started</p>
+        <h2>Build it. Preview your home directory.</h2>
+        <p>Requires Go 1.22 or newer. Release packages can be linked here once published.</p>
+        <pre><code>go build -o bloatctl ./cmd/bloatctl
+./bloatctl scan</code></pre>
+        <p class="install-note">
+          Package installation is not published yet. Use a release download or
+          install script once this project has a public release repository.
+        </p>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <a class="brand" href="#top">
+        <span class="brand-mark" aria-hidden="true">b</span>
+        <span>bloatctl</span>
+      </a>
+      <p>Local first. You stay in control.</p>
+      <a href="#top">Back to top ↑</a>
+    </footer>
+  </body>
+</html>
