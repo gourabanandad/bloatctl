@@ -1,0 +1,46 @@
+version: 2
+project_name: bloatctl
+
+builds:
+  - id: bloatctl
+    main: ./cmd/bloatctl
+    binary: bloatctl
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{.Version}}
+
+archives:
+  - id: linux-archives
+    ids:
+      - bloatctl
+    formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+
+nfpms:
+  - id: linux-deb
+    ids:
+      - bloatctl
+    package_name: bloatctl
+    file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Arch }}"
+    vendor: gourabanandad
+    homepage: https://github.com/gourabanandad/bloatctl
+    maintainer: gourabanandad
+    description: Safely reclaim developer disk space and prevent Linux RAM freezes.
+    section: utils
+    priority: optional
+    formats:
+      - deb
+    bindir: /usr/bin
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256

@@ -25,6 +25,46 @@ go mod tidy
 go build -o bloatctl ./cmd/bloatctl
 ```
 
+## Install release packages
+
+Pushing a version tag runs the release workflow. It publishes Linux `amd64` and
+`arm64` archives, `.deb` packages, and SHA-256 checksums on the
+[GitHub Releases page](https://github.com/gourabanandad/bloatctl/releases).
+
+Create a release:
+
+```sh
+git tag v0.1.1
+git push origin v0.1.1
+```
+
+Install the latest Linux binary to `~/.local/bin`:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/gourabanandad/bloatctl/main/scripts/install.sh
+less install.sh
+sh install.sh
+```
+
+Pass a version tag to install that release instead:
+
+```sh
+sh install.sh v0.1.1
+```
+
+Install a `.deb` package with APT:
+
+```sh
+curl -fLO https://github.com/gourabanandad/bloatctl/releases/download/v0.1.1/bloatctl_0.1.1_amd64.deb
+curl -fLO https://github.com/gourabanandad/bloatctl/releases/download/v0.1.1/checksums.txt
+sha256sum -c --ignore-missing checksums.txt
+sudo apt install ./bloatctl_0.1.1_amd64.deb
+```
+
+This installs a downloaded package. `sudo apt install bloatctl` by package
+name requires a separately hosted, signed APT repository or PPA; GitHub
+Releases do not provide an APT package index.
+
 Cross-platform compile checks:
 
 ```sh

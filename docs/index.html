@@ -36,7 +36,7 @@
             tight, pause selected background apps and resume them automatically.
           </p>
           <div class="hero-actions">
-            <a class="button button-primary" href="#get-started">Build from source</a>
+            <a class="button button-primary" href="#get-started">Install bloatctl</a>
             <a class="button button-secondary" href="#commands">Explore commands</a>
           </div>
           <p class="hero-note">Go 1.22+ · Linux RAM guard · No background service required</p>
@@ -182,14 +182,22 @@ bloatctl guard --high 85 --low 70 --interval 3s</code></pre>
       </section>
 
       <section class="get-started" id="get-started">
-        <p class="eyebrow">Get started</p>
-        <h2>Build it. Preview your home directory.</h2>
-        <p>Requires Go 1.22 or newer. Release packages can be linked here once published.</p>
-        <pre><code>go build -o bloatctl ./cmd/bloatctl
-./bloatctl scan</code></pre>
+        <p class="eyebrow">Install on Linux</p>
+        <h2>Choose a release install.</h2>
+        <p>Tagged releases publish packages for Linux amd64 and arm64.</p>
+        <p class="install-label">Installer script — installs to <code>~/.local/bin</code></p>
+        <pre><code>curl -fsSLO https://raw.githubusercontent.com/gourabanandad/bloatctl/main/scripts/install.sh
+less install.sh
+sh install.sh</code></pre>
+        <p class="install-label">APT — install a downloaded package</p>
+        <pre><code>curl -fLO https://github.com/gourabanandad/bloatctl/releases/download/v0.1.1/bloatctl_0.1.1_amd64.deb
+curl -fLO https://github.com/gourabanandad/bloatctl/releases/download/v0.1.1/checksums.txt
+sha256sum -c --ignore-missing checksums.txt
+sudo apt install ./bloatctl_0.1.1_amd64.deb</code></pre>
         <p class="install-note">
-          Package installation is not published yet. Use a release download or
-          install script once this project has a public release repository.
+          GitHub Releases provide downloadable <code>.deb</code> files.
+          Installing with <code>apt install bloatctl</code> by package name
+          requires a separately hosted, signed APT repository or PPA.
         </p>
       </section>
     </main>

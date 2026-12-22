@@ -21,7 +21,7 @@ import (
 	"bloatctl/internal/tui"
 )
 
-const version = "0.1.0"
+var version = "dev"
 
 func main() {
 	// Pass termination signals to guard so it can resume paused apps before exit.
