@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -370,12 +371,11 @@ func (e *Executor) moveToTrash(ctx context.Context, source string) (string, erro
 		}
 	}()
 
-	if sameFilesystem(source, filesDir) {
-		if err := os.Rename(source, destination); err != nil {
-			return "", fmt.Errorf("move %q into trash: %w", source, err)
-		}
+	if err := os.Rename(source, destination); err == nil {
 		keepInfo = true
 		return destination, nil
+	} else if !errors.Is(err, syscall.EXDEV) {
+		return "", fmt.Errorf("move %q into trash: %w", source, err)
 	}
 
 	// Cross-filesystem fallback: copy everything, then remove the original.
@@ -443,18 +443,6 @@ func removeAllWritable(ctx context.Context, target string) error {
 		return fmt.Errorf("remove %q: %w (initial attempt: %v)", target, retryErr, firstErr)
 	}
 	return nil
-}
-
-func sameFilesystem(source, destinationDir string) bool {
-	sourceInfo, err := os.Stat(source)
-	if err != nil {
-		return false
-	}
-	destinationInfo, err := os.Stat(destinationDir)
-	if err != nil {
-		return false
-	}
-	return os.SameFile(sourceInfo, destinationInfo)
 }
 
 func uniqueTrashName(filesDir, infoDir, base string) (string, error) {

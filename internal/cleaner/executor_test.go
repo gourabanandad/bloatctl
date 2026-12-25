@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -45,6 +46,10 @@ func TestDryRunTrashAndPermanent(t *testing.T) {
 	mustExist(t, sourceB)
 	mustNotExist(t, trashDir)
 
+	sourceAInfo, err := os.Lstat(sourceA)
+	if err != nil {
+		t.Fatal(err)
+	}
 	trash, err := New(Options{Root: home, Mode: ModeTrash, TrashDir: trashDir, Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
@@ -63,6 +68,13 @@ func TestDryRunTrashAndPermanent(t *testing.T) {
 	destB := filepath.Join(trashDir, "files", ".venv")
 	mustExist(t, destA)
 	mustExist(t, destB)
+	destAInfo, err := os.Lstat(destA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(sourceAInfo, destAInfo) {
+		t.Errorf("same-filesystem trash move copied %s instead of renaming it", sourceA)
+	}
 	mustExist(t, filepath.Join(destA, "nested", "b.js"))
 	mustExist(t, filepath.Join(destB, "lib.py"))
 
@@ -359,7 +371,9 @@ func TestCrossFilesystemTrashCopyFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if os.SameFile(homeInfo, shmInfo) {
+	homeStat, ok1 := homeInfo.Sys().(*syscall.Stat_t)
+	shmStat, ok2 := shmInfo.Sys().(*syscall.Stat_t)
+	if ok1 && ok2 && homeStat.Dev == shmStat.Dev {
 		t.Skip("/dev/shm and temp dir are on the same filesystem")
 	}
 
