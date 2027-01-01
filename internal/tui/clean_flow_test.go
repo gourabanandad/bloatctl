@@ -187,7 +187,7 @@ func TestCategoryDetailsCanFoldAndShowFolderList(t *testing.T) {
 
 	model = updateCleanFlow(model, tea.KeyMsg{Type: tea.KeySpace})
 	view := model.View()
-	if !strings.Contains(view, "2 folders hidden") || strings.Contains(view, "~/work/a/node_modules") {
+	if !strings.Contains(view, "2 items hidden") || strings.Contains(view, "~/work/a/node_modules") {
 		t.Fatalf("folder list did not fold:\n%s", view)
 	}
 

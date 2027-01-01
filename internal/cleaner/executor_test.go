@@ -186,6 +186,75 @@ func TestExecuteWithProgressReportsFailures(t *testing.T) {
 	}
 }
 
+func TestDockerBuildCacheCleanupIsPermanentEvenInTrashMode(t *testing.T) {
+	home := t.TempDir()
+	pruneCalls := 0
+	executor, err := New(Options{
+		Root: home, Mode: ModeTrash,
+		PruneDockerBuildCache: func(context.Context) error {
+			pruneCalls++
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := executor.Execute(context.Background(), []Item{{
+		Path: "docker://buildx-cache", DisplayPath: "Docker Buildx build cache",
+		Operation: "docker-build-cache", SizeBytes: 1024,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pruneCalls != 1 || report.Succeeded != 1 || report.Bytes != 1024 ||
+		report.Results[0].Action != "pruned Docker Buildx cache" {
+		t.Fatalf("unexpected Docker prune report: calls=%d report=%+v", pruneCalls, report)
+	}
+}
+
+func TestDockerBuildCacheDryRunDoesNotPrune(t *testing.T) {
+	pruneCalls := 0
+	executor, err := New(Options{
+		Root: t.TempDir(), Mode: ModeDryRun,
+		PruneDockerBuildCache: func(context.Context) error {
+			pruneCalls++
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := executor.Execute(context.Background(), []Item{{
+		Path: "docker://buildx-cache", Operation: "docker-build-cache",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pruneCalls != 0 || report.Results[0].Action != "would prune Docker Buildx cache" {
+		t.Fatalf("dry run invoked prune or reported wrong action: calls=%d report=%+v", pruneCalls, report)
+	}
+}
+
+func TestDockerBuildCachePruneFailureIsReported(t *testing.T) {
+	wantErr := errors.New("builder unavailable")
+	executor, err := New(Options{
+		Root: t.TempDir(), Mode: ModePermanent,
+		PruneDockerBuildCache: func(context.Context) error { return wantErr },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := executor.Execute(context.Background(), []Item{{
+		Path: "docker://buildx-cache", Operation: "docker-build-cache",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Failed != 1 || !errors.Is(report.Results[0].Err, wantErr) {
+		t.Fatalf("prune failure was not reported: %+v", report)
+	}
+}
+
 func TestTrashNameCollisionAndEscapedPath(t *testing.T) {
 	home := t.TempDir()
 	trashDir := filepath.Join(home, "xdg-trash")

@@ -79,8 +79,8 @@ Python
             <p class="card-label">01 / Discover</p>
             <h3>See what takes space</h3>
             <p>
-              Scan common project outputs and shared caches. Results show exact
-              byte totals, age, and toolchain without changing files.
+              Scan common project outputs, shared caches, and reclaimable Docker
+              Buildx cache. Results show size estimates without changing files.
             </p>
           </article>
           <article class="feature-card">
@@ -88,8 +88,8 @@ Python
             <p class="card-label">02 / Review</p>
             <h3>Choose what to clean</h3>
             <p>
-              Review folders in an interactive dashboard. Trash is the default;
-              permanent deletion needs an explicit option and confirmation.
+              Review items in an interactive dashboard. Folders use Trash by
+              default; Docker cache pruning is permanent and needs confirmation.
             </p>
           </article>
           <article class="feature-card">
@@ -121,7 +121,7 @@ bloatctl scan --min-age-days 30 --json</code></pre>
           <article class="command-row">
             <div>
               <h3>Clean</h3>
-              <p>Select folders and confirm before cleanup.</p>
+              <p>Select items and confirm before cleanup. Docker cache needs Docker Buildx.</p>
             </div>
             <pre><code>bloatctl clean
 bloatctl clean --dry-run

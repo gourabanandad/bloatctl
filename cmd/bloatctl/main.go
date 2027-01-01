@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"sync"
 	"syscall"
 	"time"
@@ -19,6 +20,7 @@ import (
 
 	"bloatctl/internal/cleaner"
 	"bloatctl/internal/config"
+	"bloatctl/internal/docker"
 	"bloatctl/internal/ram"
 	"bloatctl/internal/scanner"
 	"bloatctl/internal/tui"
@@ -102,6 +104,10 @@ func runScanCommand(cmd *cobra.Command, configPath string, minAgeDays int, jsonO
 		progressOut = cmd.OutOrStdout()
 	}
 	scanResult, err := scanHome(cmd.Context(), home, minAge, cfg.Ignore, progressOut)
+	if err != nil {
+		return err
+	}
+	scanResult, err = includeDockerBuildCache(cmd.Context(), scanResult)
 	if err != nil {
 		return err
 	}
@@ -208,10 +214,23 @@ func runCleanExperience(
 			if err != nil {
 				return scanner.Result{}, err
 			}
-			return scan.Scan(ctx)
+			result, err := scan.Scan(ctx)
+			if err != nil {
+				return scanner.Result{}, err
+			}
+			return includeDockerBuildCache(ctx, result)
 		},
 		Clean: func(ctx context.Context, candidates []scanner.Candidate, mode cleaner.Mode, progress func(cleaner.Progress)) (cleaner.Report, error) {
-			executor, err := cleaner.New(cleaner.Options{Root: home, Mode: mode})
+			executor, err := cleaner.New(cleaner.Options{
+				Root: home, Mode: mode,
+				PruneDockerBuildCache: func(ctx context.Context) error {
+					client, err := docker.New()
+					if err != nil {
+						return err
+					}
+					return client.Prune(ctx)
+				},
+			})
 			if err != nil {
 				return cleaner.Report{}, err
 			}
@@ -221,6 +240,7 @@ func runCleanExperience(
 					Path:        candidate.Path,
 					DisplayPath: candidate.DisplayPath,
 					Toolchain:   candidate.Toolchain,
+					Operation:   candidate.Operation,
 					SizeBytes:   candidate.SizeBytes,
 				})
 			}
@@ -430,15 +450,15 @@ func scanHome(ctx context.Context, home string, minAge time.Duration, ignorePatt
 
 func printPlainScanResult(out, errOut io.Writer, result scanner.Result) {
 	fmt.Fprintf(out, "Scanned %s in %s\n", result.Home, formatDuration(result.DurationMS))
-	fmt.Fprintf(out, "Estimated reclaimable: %s across %d folders (%d files)\n",
-		scanner.FormatGB(result.TotalBytes), result.TotalFolders, result.TotalFiles)
+	fmt.Fprintf(out, "Estimated reclaimable: %s across %d items (%d files)\n",
+		scanner.FormatGB(result.TotalBytes), result.TotalItems, result.TotalFiles)
 
 	if len(result.Groups) == 0 {
 		fmt.Fprintln(out, "No reclaimable developer junk found.")
 	} else {
 		for _, group := range result.Groups {
-			fmt.Fprintf(out, "\n%s - %s (%d folders, %d files)\n",
-				group.Toolchain, scanner.FormatBytes(group.SizeBytes), group.Folders, group.Files)
+			fmt.Fprintf(out, "\n%s - %s (%d items, %d files)\n",
+				group.Toolchain, scanner.FormatBytes(group.SizeBytes), group.Items, group.Files)
 			for _, candidate := range group.Candidates {
 				fmt.Fprintf(out, "  %10s  %s\n", scanner.FormatBytes(candidate.SizeBytes), candidate.DisplayPath)
 			}
@@ -462,6 +482,10 @@ func outputIsTerminal(output io.Writer) bool {
 func printCleanReport(cmd *cobra.Command, report cleaner.Report) {
 	out := cmd.OutOrStdout()
 	errOut := cmd.ErrOrStderr()
+	trashed := 0
+	var trashedBytes int64
+	prunedDocker := 0
+	var prunedDockerBytes int64
 	for _, result := range report.Results {
 		display := result.Item.DisplayPath
 		if display == "" {
@@ -474,25 +498,93 @@ func printCleanReport(cmd *cobra.Command, report cleaner.Report) {
 		}
 		switch result.Action {
 		case "moved to trash":
+			trashed++
+			trashedBytes += result.Item.SizeBytes
 			fmt.Fprintf(out, "moved to trash: %s (%s) -> %s\n", display, size, result.TrashPath)
+		case "pruned Docker Buildx cache":
+			prunedDocker++
+			prunedDockerBytes += result.Item.SizeBytes
+			fmt.Fprintf(out, "pruned Docker Buildx cache: %s (%s)\n", display, size)
+		case "would prune Docker Buildx cache":
+			fmt.Fprintf(out, "would prune Docker Buildx cache: %s (%s)\n", display, size)
 		default:
 			fmt.Fprintf(out, "%s: %s (%s)\n", result.Action, display, size)
 		}
 	}
 	switch report.Mode {
 	case cleaner.ModeDryRun:
-		fmt.Fprintf(out, "Dry run: would clean %d folder(s) (estimated %s). No files were changed.\n",
+		fmt.Fprintf(out, "Dry run: would clean %d item(s) (estimated %s). No files were changed.\n",
 			report.Succeeded, scanner.FormatBytes(report.Bytes))
 	case cleaner.ModeTrash:
-		fmt.Fprintf(out, "Moved %d folder(s) to Trash (estimated %s). Empty the Trash to reclaim disk space.\n",
-			report.Succeeded, scanner.FormatBytes(report.Bytes))
+		if trashed > 0 || prunedDocker == 0 {
+			fmt.Fprintf(out, "Moved %d folder(s) to Trash (estimated %s). Empty the Trash to reclaim disk space.\n",
+				trashed, scanner.FormatBytes(trashedBytes))
+		}
+		if prunedDocker > 0 {
+			fmt.Fprintf(out, "Pruned Docker Buildx cache for %d item(s) (estimated %s); this action cannot be undone.\n",
+				prunedDocker, scanner.FormatBytes(prunedDockerBytes))
+		}
 	default:
-		fmt.Fprintf(out, "Permanently deleted %d folder(s) (estimated %s; actual recovery is not measured).\n",
+		fmt.Fprintf(out, "Permanently cleaned %d item(s) (estimated %s; actual recovery is not measured).\n",
 			report.Succeeded, scanner.FormatBytes(report.Bytes))
 	}
 	if report.Failed > 0 {
 		fmt.Fprintf(errOut, "%d item(s) failed.\n", report.Failed)
 	}
+}
+
+func includeDockerBuildCache(ctx context.Context, result scanner.Result) (scanner.Result, error) {
+	client, err := docker.New()
+	if errors.Is(err, docker.ErrNotInstalled) {
+		return result, nil
+	}
+	if err != nil {
+		result.Warnings = append(result.Warnings, "cannot inspect Docker Buildx cache: "+err.Error())
+		return result, nil
+	}
+	size, err := client.ReclaimableBytes(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			return scanner.Result{}, ctx.Err()
+		}
+		result.Warnings = append(result.Warnings, "cannot inspect Docker Buildx cache: "+err.Error())
+		return result, nil
+	}
+	if size <= 0 {
+		return result, nil
+	}
+
+	return addDockerBuildCacheCandidate(result, size), nil
+}
+
+func addDockerBuildCacheCandidate(result scanner.Result, size int64) scanner.Result {
+	candidate := scanner.Candidate{
+		Path:        "docker://buildx-cache",
+		DisplayPath: "Docker Buildx build cache",
+		Toolchain:   "Docker",
+		RuleID:      "docker-build-cache",
+		Operation:   "docker-build-cache",
+		Description: "Reclaimable cache on the currently selected Docker Buildx builder",
+		Kind:        scanner.GlobalCache,
+		SizeBytes:   size,
+	}
+	result.Groups = append(result.Groups, scanner.Group{
+		Toolchain: "Docker",
+		SizeBytes: size,
+		Items:     1,
+		Candidates: []scanner.Candidate{
+			candidate,
+		},
+	})
+	result.TotalBytes += size
+	result.TotalItems++
+	sort.Slice(result.Groups, func(i, j int) bool {
+		if result.Groups[i].SizeBytes != result.Groups[j].SizeBytes {
+			return result.Groups[i].SizeBytes > result.Groups[j].SizeBytes
+		}
+		return result.Groups[i].Toolchain < result.Groups[j].Toolchain
+	})
+	return result
 }
 
 // formatDuration keeps short scans compact and shows longer scans in seconds.

@@ -201,6 +201,9 @@ Example data shown; actual sizes and categories depend on the scan.
   14). Global caches such as `~/.npm`, `~/.cache/pip`, `~/.gradle/caches`, and
   `~/.cargo/registry` are always eligible.
 - Never follows symlinks while walking.
+- If the Docker CLI and Buildx are available, the scan queries the currently
+  selected builder and reports Docker's reclaimable cache estimate. It does not
+  inspect Docker cache by walking files under the home directory.
 - Respects `.bloatignore` files in any directory and the `ignore` list in the
   JSON config. An invalid ignore rule fails closed by skipping that subtree; an
   invalid `.bloatignore` at the scan root aborts the scan.
@@ -209,6 +212,10 @@ Example data shown; actual sizes and categories depend on the scan.
 
 - The guided dashboard groups results by toolchain. It shows technical paths
   alongside plain-language descriptions and removal consequences.
+- Confirming a Docker Buildx cache item runs `docker buildx prune --force` on
+  the currently selected builder. This is permanent, even when folder cleanup
+  uses Trash. The scan size comes from Docker and is an estimate, not measured
+  recovery. `--dry-run` does not prune Docker cache.
 - `Space` toggles a folder or an entire group, `a` selects all, `n` selects
   none, and `Enter` opens the safety review. Only `y` confirms. `n`/`esc` goes
   back and `q`/`Ctrl+C` cancels.

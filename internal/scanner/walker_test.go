@@ -168,6 +168,9 @@ func TestScanGroupsExactSizesAndStaleness(t *testing.T) {
 	if got := result.TotalFolders; got != 8 {
 		t.Errorf("TotalFolders = %d, want 8; candidates=%v", got, keys(byPath))
 	}
+	if got := result.TotalItems; got != 8 {
+		t.Errorf("TotalItems = %d, want 8", got)
+	}
 	if got := result.TotalBytes; got != 350+40+60+500+300+200+400+50 {
 		t.Errorf("TotalBytes = %d, want %d", got, 350+40+60+500+300+200+400+50)
 	}

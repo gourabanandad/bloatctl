@@ -134,8 +134,8 @@ func (m scanReportModel) compactHeader(width int) string {
 		mutedText.Render(strings.Repeat("─", width)),
 		successText.Render("● Scan complete") + mutedText.Render(" · "+truncateRunes(m.result.Home, maxInt(4, width-30))),
 		textStyle.Render(truncateRunes(estimated, width)),
-		mutedText.Render(fmt.Sprintf("%d folders · %d files · %s",
-			m.result.TotalFolders, m.result.TotalFiles, formatReportDuration(m.result.DurationMS))),
+		mutedText.Render(fmt.Sprintf("%d items · %d files · %s",
+			m.result.TotalItems, m.result.TotalFiles, formatReportDuration(m.result.DurationMS))),
 	}
 	return strings.Join(lines, "\n")
 }
@@ -150,7 +150,7 @@ func (m scanReportModel) metricCards(width int) string {
 	metrics := []metric{
 		{"▱", scanner.FormatGB(m.result.TotalBytes), "Potential recovery", lipgloss.Color("#34D399")},
 		{"▰", fmt.Sprint(len(m.result.Groups)), "Categories", lipgloss.Color("#60A5FA")},
-		{"▱", fmt.Sprint(m.result.TotalFolders), "Folders", lipgloss.Color("#38BDF8")},
+		{"▱", fmt.Sprint(m.result.TotalItems), "Items", lipgloss.Color("#38BDF8")},
 		{"▤", fmt.Sprint(m.result.TotalFiles), "Files", lipgloss.Color("#A78BFA")},
 	}
 	gap := 1
@@ -183,7 +183,7 @@ func (m scanReportModel) categoryPanelLines(innerWidth, innerHeight int) []strin
 	titleText := sectionStyle.Render(truncateRunes(title, maxInt(1, innerWidth-lipgloss.Width(totalText)-1)))
 	lines := []string{titleText + strings.Repeat(" ", maxInt(1, innerWidth-lipgloss.Width(titleText)-lipgloss.Width(totalText))) + totalText}
 	if len(m.result.Groups) == 0 {
-		return append(lines, successText.Render("No eligible developer folders found."))
+		return append(lines, successText.Render("No eligible developer items found."))
 	}
 	if !m.wideDashboard() {
 		visible := maxInt(1, innerHeight-len(lines)-1)
@@ -263,7 +263,7 @@ func (m scanReportModel) selectedCategoryPanelLines(innerWidth, innerHeight int)
 		maxInt(1, innerWidth-lipgloss.Width(leftTitle)-lipgloss.Width(sizeText))) + sizeText
 	lines := []string{
 		titleLine,
-		mutedText.Render(fmt.Sprintf("%d folders  ·  %s files", group.Folders, commaNumber(group.Files))),
+		mutedText.Render(fmt.Sprintf("%d items  ·  %s files", group.Items, commaNumber(group.Files))),
 		sectionStyle.Render("WHAT IS THIS?"),
 	}
 	lines = append(lines, wrapStyled(categoryExplanation(group.Toolchain), innerWidth, mutedText)...)
@@ -310,8 +310,8 @@ func (m scanReportModel) allCandidateLines(innerWidth int) []string {
 	group := m.result.Groups[groupIndex]
 	lines := []string{
 		focusText.Render(categoryIcon(group.Toolchain) + "  " + displayCategoryName(group.Toolchain)),
-		mutedText.Render(fmt.Sprintf("%d folders · %d files · estimated %s",
-			group.Folders, group.Files, scanner.FormatBytes(group.SizeBytes))),
+		mutedText.Render(fmt.Sprintf("%d items · %d files · estimated %s",
+			group.Items, group.Files, scanner.FormatBytes(group.SizeBytes))),
 		"",
 		sectionStyle.Render("WHAT IS THIS?"),
 	}

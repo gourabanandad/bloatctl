@@ -138,7 +138,7 @@ func TestScanReportDetailsAndContextualHelp(t *testing.T) {
 
 func TestEmptyScanReportExplainsNoCandidates(t *testing.T) {
 	view := newScanReportModel(scanner.Result{}).View()
-	if !strings.Contains(view, "No eligible developer folders found.") {
+	if !strings.Contains(view, "No eligible developer items found.") {
 		t.Fatalf("empty report is unclear:\n%s", view)
 	}
 }

@@ -82,7 +82,7 @@ var (
 	boxStyle      = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("#475569")).Padding(1, 2)
 )
 
-// NewModel builds a dashboard model with no folders selected.
+// NewModel builds a dashboard model with no items selected.
 func NewModel(scan scanner.Result, opts Options) Model {
 	model := Model{
 		scan:      scan,
@@ -101,7 +101,7 @@ func (m *Model) rebuildRows() {
 	for groupIndex, group := range m.scan.Groups {
 		m.rows = append(m.rows, row{
 			kind: rowHeader, group: groupIndex, size: group.SizeBytes,
-			label: fmt.Sprintf("%s (%d folders)", group.Toolchain, len(group.Candidates)),
+			label: fmt.Sprintf("%s (%d items)", group.Toolchain, group.Items),
 		})
 		if m.collapsed[groupIndex] {
 			continue
@@ -187,14 +187,14 @@ func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			if !m.opts.DryRun {
 				m.opts.Trash = !m.opts.Trash
 				if m.opts.Trash {
-					m.status = "Removal mode: move selected folders to Trash."
+					m.status = "Removal mode: folders move to Trash; Docker cache pruning stays permanent."
 				} else {
 					m.status = "Removal mode: permanently delete selected folders."
 				}
 			}
 		case "enter":
 			if m.selectedCount() == 0 {
-				m.status = "Select at least one folder first."
+				m.status = "Select at least one item first."
 			} else {
 				m.mode = viewConfirm
 				m.status = ""
@@ -425,19 +425,19 @@ func (m Model) listHeight() int {
 	}
 	width := m.renderWidth()
 	title := lipgloss.Width(titleStyle.Render("bloatctl clean"))
-	mode := "TRASH  selected folders move to XDG Trash"
+	mode := "TRASH  " + m.modeDescription()
 	if m.opts.DryRun {
 		mode = "DRY RUN  no files will be changed"
 	} else if !m.opts.Trash {
-		mode = "PERMANENT  selected folders are deleted"
+		mode = "PERMANENT  selected items are cleaned permanently"
 	}
 	titleLines := 1
 	if title+lipgloss.Width(mode)+2 > width {
 		titleLines = 2
 	}
 	selectedCount, selectedBytes := m.selectedStats()
-	summary := fmt.Sprintf("Total reclaimable: %s across %d folders   |   Selected: %s (%d folders)",
-		scanner.FormatGB(m.scan.TotalBytes), m.scan.TotalFolders,
+	summary := fmt.Sprintf("Total reclaimable: %s across %d items   |   Selected: %s (%d items)",
+		scanner.FormatGB(m.scan.TotalBytes), m.scan.TotalItems,
 		scanner.FormatGB(selectedBytes), selectedCount)
 	summaryLines := len(strings.Split(wrapText(summary, width), "\n"))
 	footer := "Space select · ←/→ fold · e expand · c collapse · a all · n none · Enter review · q quit"
@@ -475,9 +475,9 @@ func (m Model) listView() string {
 	case m.opts.DryRun:
 		modeLabel, modeDetail, modeStyle = "DRY RUN", "no files will be changed", warningStyle
 	case m.opts.Trash:
-		modeLabel, modeDetail, modeStyle = "TRASH", "selected folders move to XDG Trash", selectedStyle
+		modeLabel, modeDetail, modeStyle = "TRASH", m.modeDescription(), selectedStyle
 	default:
-		modeLabel, modeDetail, modeStyle = "PERMANENT", "selected folders are deleted", dangerStyle
+		modeLabel, modeDetail, modeStyle = "PERMANENT", "selected items are cleaned permanently", dangerStyle
 	}
 	modeLine := modeStyle.Render(modeLabel + "  " + modeDetail)
 	if lipgloss.Width(title)+lipgloss.Width(modeLine)+2 <= width {
@@ -485,8 +485,8 @@ func (m Model) listView() string {
 	} else {
 		lines = append(lines, title, modeStyle.Render(wrapText(modeLabel+"  "+modeDetail, width)))
 	}
-	summary := fmt.Sprintf("Total reclaimable: %s across %d folders   |   Selected: %s (%d folders)",
-		scanner.FormatGB(m.scan.TotalBytes), m.scan.TotalFolders,
+	summary := fmt.Sprintf("Total reclaimable: %s across %d items   |   Selected: %s (%d items)",
+		scanner.FormatGB(m.scan.TotalBytes), m.scan.TotalItems,
 		scanner.FormatGB(selectedBytes), selectedCount)
 	lines = append(lines, summaryStyle.Render(wrapText(summary, width)), "")
 
@@ -594,16 +594,29 @@ func (m Model) confirmView() string {
 	switch {
 	case m.opts.DryRun:
 		title = "Confirm dry run"
-		action = fmt.Sprintf("Validate and simulate cleaning %d folder(s) (%s)?", len(selected), scanner.FormatGB(totalBytes))
+		action = fmt.Sprintf("Validate and simulate cleaning %d item(s) (%s)?", len(selected), scanner.FormatGB(totalBytes))
 		detail = "No files will be moved or deleted."
 		actionStyle = warningStyle
 	case m.opts.Trash:
-		action = fmt.Sprintf("Move %d folder(s) (%s) to Trash?", len(selected), scanner.FormatGB(totalBytes))
-		detail = "Folders can be restored from Trash until it is emptied."
-		actionStyle = selectedStyle
+		if selectedHasDockerBuildCache(selected) {
+			if selectedFolderCount(selected) > 0 {
+				action = fmt.Sprintf("Clean %d item(s) (%s)?", len(selected), scanner.FormatGB(totalBytes))
+				detail = "Selected folders move to Trash. Selected Docker Buildx cache is pruned permanently."
+				actionStyle = selectedStyle
+			} else {
+				title = "Confirm permanent cleanup"
+				action = "Prune Docker Buildx cache permanently?"
+				detail = "This cannot be undone."
+				actionStyle = dangerStyle
+			}
+		} else {
+			action = fmt.Sprintf("Move %d folder(s) (%s) to Trash?", len(selected), scanner.FormatGB(totalBytes))
+			detail = "Folders can be restored from Trash until it is emptied."
+			actionStyle = selectedStyle
+		}
 	default:
 		title = "Confirm permanent delete"
-		action = fmt.Sprintf("Permanently delete %d folder(s) (%s)?", len(selected), scanner.FormatGB(totalBytes))
+		action = fmt.Sprintf("Permanently clean %d item(s) (%s)?", len(selected), scanner.FormatGB(totalBytes))
 		detail = "This cannot be undone."
 		actionStyle = dangerStyle
 	}
@@ -625,11 +638,12 @@ func (m Model) confirmView() string {
 	if !m.opts.DryRun {
 		lines = append(lines, mutedStyle.Render(wrapText("Listed sizes are estimates; actual disk-space recovery can differ.", boxWidth-4)))
 	}
-	lines = append(lines, "", summaryStyle.Render("Selected folders:"))
+	lines = append(lines, "", summaryStyle.Render("Selected items:"))
 	maxShown := len(selected)
 	if visible := (m.height - 15) / 2; visible < maxShown {
 		maxShown = visible
 	}
+
 	if maxShown < 1 && len(selected) > 0 {
 		maxShown = 1
 	}
@@ -645,6 +659,39 @@ func (m Model) confirmView() string {
 	}
 	lines = append(lines, "", warningStyle.Render(wrapText("Press y to confirm, n or esc to go back, q to cancel.", boxWidth-4)))
 	return "\n" + boxStyle.Render(strings.Join(lines, "\n")) + "\n"
+}
+
+func (m Model) modeDescription() string {
+	if m.hasDockerBuildCache() {
+		if !m.opts.Trash {
+			return "folders and Docker cache are cleaned permanently"
+		}
+		return "folders move to Trash; Docker cache pruning is permanent"
+	}
+	return "selected folders move to XDG Trash"
+}
+
+func (m Model) hasDockerBuildCache() bool {
+	return selectedHasDockerBuildCache(m.scan.AllCandidates())
+}
+
+func selectedHasDockerBuildCache(candidates []scanner.Candidate) bool {
+	for _, candidate := range candidates {
+		if candidate.Operation == "docker-build-cache" {
+			return true
+		}
+	}
+	return false
+}
+
+func selectedFolderCount(candidates []scanner.Candidate) int {
+	count := 0
+	for _, candidate := range candidates {
+		if candidate.Operation == "" {
+			count++
+		}
+	}
+	return count
 }
 
 func checkboxFor(selected, total int) (string, string) {

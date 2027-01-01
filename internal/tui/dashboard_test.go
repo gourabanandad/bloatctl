@@ -12,11 +12,13 @@ import (
 func testScan() scanner.Result {
 	return scanner.Result{
 		TotalBytes:   5000,
+		TotalItems:   3,
 		TotalFolders: 3,
 		Groups: []scanner.Group{
 			{
 				Toolchain: "JavaScript / Node.js",
 				SizeBytes: 3000,
+				Items:     2,
 				Folders:   2,
 				Candidates: []scanner.Candidate{
 					{Path: "/home/u/work/a/node_modules", DisplayPath: "~/work/a/node_modules", SizeBytes: 2000, Toolchain: "JavaScript / Node.js"},
@@ -26,12 +28,56 @@ func testScan() scanner.Result {
 			{
 				Toolchain: "Python",
 				SizeBytes: 2000,
+				Items:     1,
 				Folders:   1,
 				Candidates: []scanner.Candidate{
 					{Path: "/home/u/work/c/.venv", DisplayPath: "~/work/c/.venv", SizeBytes: 2000, Toolchain: "Python"},
 				},
 			},
 		},
+	}
+}
+
+func TestDockerCacheConfirmationWarnsPruneIsPermanent(t *testing.T) {
+	scan := testScan()
+	scan.TotalBytes += 1024
+	scan.TotalItems++
+	scan.Groups = append(scan.Groups, scanner.Group{
+		Toolchain: "Docker", SizeBytes: 1024, Items: 1,
+		Candidates: []scanner.Candidate{{
+			Path: "docker://buildx-cache", DisplayPath: "Docker Buildx build cache",
+			Operation: "docker-build-cache", SizeBytes: 1024,
+		}},
+	})
+	model := NewModel(scan, Options{Trash: true})
+	model = sendKey(model, runeKey('a'))
+	model = sendKey(model, tea.KeyMsg{Type: tea.KeyEnter})
+	view := model.View()
+	if !strings.Contains(view, "Selected Docker Buildx cache is pruned") ||
+		!strings.Contains(view, "permanently") || !strings.Contains(view, "Clean 4 item(s)") {
+		t.Fatalf("confirmation does not explain irreversible Docker cleanup:\n%s", view)
+	}
+}
+
+func TestDockerOnlyConfirmationDoesNotImplyTrash(t *testing.T) {
+	scan := scanner.Result{
+		TotalBytes: 1024,
+		TotalItems: 1,
+		Groups: []scanner.Group{{
+			Toolchain: "Docker", SizeBytes: 1024, Items: 1,
+			Candidates: []scanner.Candidate{{
+				Path: "docker://buildx-cache", DisplayPath: "Docker Buildx build cache",
+				Operation: "docker-build-cache", SizeBytes: 1024,
+			}},
+		}},
+	}
+	model := NewModel(scan, Options{Trash: true})
+	model = sendKey(model, tea.KeyMsg{Type: tea.KeySpace})
+	model = sendKey(model, tea.KeyMsg{Type: tea.KeyEnter})
+	view := model.View()
+	if !strings.Contains(view, "Prune Docker Buildx cache permanently?") ||
+		strings.Contains(view, "move to Trash") {
+		t.Fatalf("Docker-only confirmation implies cache can be trashed:\n%s", view)
 	}
 }
 
@@ -50,7 +96,7 @@ func TestNewModelStartsEmptyAndShowsTotals(t *testing.T) {
 	if !strings.Contains(view, "5.00 GB") && !strings.Contains(view, "Total reclaimable") {
 		t.Errorf("view missing totals:\n%s", view)
 	}
-	if !strings.Contains(view, "Selected: 0.00 GB (0 folders)") {
+	if !strings.Contains(view, "Selected: 0.00 GB (0 items)") {
 		t.Errorf("initial selected summary wrong:\n%s", view)
 	}
 	if len(model.Result().Selected) != 0 || model.Result().Confirmed {
@@ -69,10 +115,10 @@ func TestToggleItemsAndGroupHeaders(t *testing.T) {
 	model = sendKey(model, tea.KeyMsg{Type: tea.KeySpace})
 	count, bytes := model.selectedStats()
 	if count != 2 || bytes != 3000 {
-		t.Fatalf("group toggle selected %d folders / %d bytes, want 2 / 3000", count, bytes)
+		t.Fatalf("group toggle selected %d items / %d bytes, want 2 / 3000", count, bytes)
 	}
 	view := model.View()
-	if !strings.Contains(view, "Selected: 2.93 GB (2 folders)") && !strings.Contains(view, "Selected: 3.00 GB (2 folders)") {
+	if !strings.Contains(view, "Selected: 2.93 GB (2 items)") && !strings.Contains(view, "Selected: 3.00 GB (2 items)") {
 		// FormatGB uses binary GiB; 3000 bytes is 0.00 GB, but the row label is checked below.
 	}
 	if !strings.Contains(view, "[x]") {
@@ -143,7 +189,7 @@ func TestSelectAllNoneAndCursorBounds(t *testing.T) {
 	model := NewModel(testScan(), Options{Trash: true})
 	model = sendKey(model, runeKey('a'))
 	if count, total := model.selectedStats(); count != 3 || total != 5000 {
-		t.Fatalf("select all = %d folders / %d bytes", count, total)
+		t.Fatalf("select all = %d items / %d bytes", count, total)
 	}
 	model = sendKey(model, runeKey('n'))
 	if count, _ := model.selectedStats(); count != 0 {
@@ -231,7 +277,7 @@ func TestEnterWithoutSelectionShowsPrompt(t *testing.T) {
 	if model.mode != viewList {
 		t.Fatalf("Enter with nothing selected opened %v", model.mode)
 	}
-	if !strings.Contains(model.View(), "Select at least one folder first.") {
+	if !strings.Contains(model.View(), "Select at least one item first.") {
 		t.Errorf("missing empty-selection prompt:\n%s", model.View())
 	}
 }

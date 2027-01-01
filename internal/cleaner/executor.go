@@ -1,5 +1,5 @@
-// Package cleaner safely moves selected directories to the XDG Trash or, when
-// explicitly requested, deletes them permanently.
+// Package cleaner safely removes selected filesystem targets and explicitly
+// confirmed external cleanup operations.
 package cleaner
 
 import (
@@ -46,6 +46,7 @@ type Item struct {
 	Path        string
 	DisplayPath string
 	Toolchain   string
+	Operation   string
 	SizeBytes   int64
 }
 
@@ -83,7 +84,7 @@ func (r Report) HasErrors() bool { return r.Failed > 0 }
 
 // Options configures an Executor.
 type Options struct {
-	// Root is the home directory. Every target must be strictly inside it.
+	// Root is the home directory. Filesystem targets must be strictly inside it.
 	Root string
 	// Mode selects trash, permanent deletion, or dry-run behavior.
 	Mode Mode
@@ -91,14 +92,17 @@ type Options struct {
 	TrashDir string
 	// Now is the clock used for trash DeletionDate. Empty uses time.Now.
 	Now func() time.Time
+	// PruneDockerBuildCache executes the confirmed Docker Buildx cache action.
+	PruneDockerBuildCache func(context.Context) error
 }
 
 // Executor performs validated cleanup operations.
 type Executor struct {
-	root      string
-	mode      Mode
-	trashRoot string
-	now       func() time.Time
+	root                  string
+	mode                  Mode
+	trashRoot             string
+	now                   func() time.Time
+	pruneDockerBuildCache func(context.Context) error
 }
 
 // DefaultTrashDir returns the XDG Trash root:
@@ -145,7 +149,10 @@ func New(opts Options) (*Executor, error) {
 		return nil, fmt.Errorf("cleanup home %q is not a directory", absRoot)
 	}
 
-	executor := &Executor{root: absRoot, mode: opts.Mode, now: opts.Now}
+	executor := &Executor{
+		root: absRoot, mode: opts.Mode, now: opts.Now,
+		pruneDockerBuildCache: opts.PruneDockerBuildCache,
+	}
 	if executor.now == nil {
 		executor.now = time.Now
 	}
@@ -214,6 +221,9 @@ func (e *Executor) ExecuteWithProgress(ctx context.Context, items []Item, onProg
 
 func (e *Executor) executeOne(ctx context.Context, item Item) ItemResult {
 	result := ItemResult{Item: item}
+	if item.Operation != "" {
+		return e.executeOperation(ctx, result)
+	}
 	target, err := e.validate(item.Path)
 	if err != nil {
 		result.Action = "failed"
@@ -249,6 +259,34 @@ func (e *Executor) executeOne(ctx context.Context, item Item) ItemResult {
 		result.Err = fmt.Errorf("unsupported cleanup mode %d", e.mode)
 		return result
 	}
+}
+
+func (e *Executor) executeOperation(ctx context.Context, result ItemResult) ItemResult {
+	if result.Item.Operation != "docker-build-cache" {
+		result.Action = "failed"
+		result.Err = fmt.Errorf("unsupported cleanup operation %q", result.Item.Operation)
+		return result
+	}
+	switch e.mode {
+	case ModeDryRun:
+		result.Action = "would prune Docker Buildx cache"
+	case ModeTrash, ModePermanent:
+		if e.pruneDockerBuildCache == nil {
+			result.Action = "failed"
+			result.Err = errors.New("Docker Buildx cache cleanup is not configured")
+			return result
+		}
+		if err := e.pruneDockerBuildCache(ctx); err != nil {
+			result.Action = "failed"
+			result.Err = err
+			return result
+		}
+		result.Action = "pruned Docker Buildx cache"
+	default:
+		result.Action = "failed"
+		result.Err = fmt.Errorf("unsupported cleanup mode %d", e.mode)
+	}
+	return result
 }
 
 func (e *Executor) validate(target string) (string, error) {

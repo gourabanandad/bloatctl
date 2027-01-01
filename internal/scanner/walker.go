@@ -48,12 +48,13 @@ type Progress struct {
 	EstimatedBytes int64
 }
 
-// Candidate is one matched directory and its recursively measured contents.
+// Candidate is one cleanup target discovered by a scan.
 type Candidate struct {
 	Path          string    `json:"path"`
 	DisplayPath   string    `json:"display_path"`
 	Toolchain     string    `json:"toolchain"`
 	RuleID        string    `json:"rule_id"`
+	Operation     string    `json:"operation,omitempty"`
 	Description   string    `json:"description"`
 	Kind          RuleKind  `json:"kind"`
 	SizeBytes     int64     `json:"size_bytes"`
@@ -62,10 +63,11 @@ type Candidate struct {
 	AgeDays       float64   `json:"age_days"`
 }
 
-// Group aggregates candidates by toolchain.
+// Group aggregates candidates by toolchain. Folders excludes non-filesystem items.
 type Group struct {
 	Toolchain  string      `json:"toolchain"`
 	SizeBytes  int64       `json:"size_bytes"`
+	Items      int         `json:"items"`
 	Folders    int         `json:"folders"`
 	Files      int         `json:"files"`
 	Candidates []Candidate `json:"candidates"`
@@ -78,6 +80,7 @@ type Result struct {
 	ScannedAt    time.Time `json:"scanned_at"`
 	DurationMS   int64     `json:"duration_ms"`
 	TotalBytes   int64     `json:"total_bytes"`
+	TotalItems   int       `json:"total_items"`
 	TotalFolders int       `json:"total_folders"`
 	TotalFiles   int       `json:"total_files"`
 	Groups       []Group   `json:"groups"`
@@ -86,7 +89,7 @@ type Result struct {
 
 // AllCandidates returns every candidate in group display order.
 func (r Result) AllCandidates() []Candidate {
-	candidates := make([]Candidate, 0, r.TotalFolders)
+	candidates := make([]Candidate, 0, r.TotalItems)
 	for _, group := range r.Groups {
 		candidates = append(candidates, group.Candidates...)
 	}
@@ -413,10 +416,13 @@ func buildResult(root string, now time.Time, minAge time.Duration, candidates []
 			}
 			return items[i].Path < items[j].Path
 		})
-		group := Group{Toolchain: toolchain, Candidates: items, Folders: len(items)}
+		group := Group{Toolchain: toolchain, Candidates: items, Items: len(items)}
 		for _, item := range items {
 			group.SizeBytes += item.SizeBytes
 			group.Files += item.Files
+			if item.Operation == "" {
+				group.Folders++
+			}
 		}
 		groups = append(groups, group)
 	}
@@ -433,12 +439,13 @@ func buildResult(root string, now time.Time, minAge time.Duration, candidates []
 		ScannedAt:  now,
 		Groups:     groups,
 		Warnings:   warnings,
+		TotalItems: len(candidates),
 	}
 	for _, group := range groups {
 		result.TotalBytes += group.SizeBytes
 		result.TotalFiles += group.Files
+		result.TotalFolders += group.Folders
 	}
-	result.TotalFolders = len(candidates)
 	return result
 }
 

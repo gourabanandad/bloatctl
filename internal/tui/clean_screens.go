@@ -46,7 +46,7 @@ func (m cleanFlowModel) welcomeView() string {
 		"",
 		sectionStyle.Render("Make room for work."),
 		textStyle.Render("Find old project outputs and developer download caches."),
-		textStyle.Render("Review every folder before cleanup. Nothing changes during a scan."),
+		textStyle.Render("Review every item before cleanup. Nothing changes during a scan."),
 		"",
 	}
 	if m.options.DryRun {
@@ -55,13 +55,13 @@ func (m cleanFlowModel) welcomeView() string {
 		)
 	} else if m.options.Trash {
 		lines = append(lines,
-			mutedText.Render("Selected folders move to Trash by default."),
+			mutedText.Render("Selected folders move to Trash by default. Docker cache pruning is permanent."),
 			mutedText.Render("Restore them until you empty Trash."),
 		)
 	} else {
 		lines = append(lines,
 			dangerText.Render("Permanent deletion is enabled."),
-			mutedText.Render("Deleted folders cannot be restored."),
+			mutedText.Render("Deleted folders and pruned Docker cache cannot be restored."),
 		)
 	}
 	if m.scanErr != nil {
@@ -92,8 +92,8 @@ func (m cleanFlowModel) overviewView() string {
 	lines := []string{
 		brandStyle.Render("Resource overview"),
 		"",
-		wrapText(fmt.Sprintf("Estimated reclaimable: %s  ·  %d folders  ·  %d files",
-			scanner.FormatBytes(m.result.TotalBytes), m.result.TotalFolders, m.result.TotalFiles), contentWidth(m.width)),
+		wrapText(fmt.Sprintf("Estimated reclaimable: %s  ·  %d items  ·  %d files",
+			scanner.FormatBytes(m.result.TotalBytes), m.result.TotalItems, m.result.TotalFiles), contentWidth(m.width)),
 	}
 	if m.result.DurationMS > 0 {
 		lines = append(lines, mutedText.Render(wrapText(fmt.Sprintf("Scanned in %s · project outputs must be at least %.0f days old",
@@ -101,7 +101,7 @@ func (m cleanFlowModel) overviewView() string {
 	}
 	lines = append(lines, "")
 	if len(m.result.Groups) == 0 {
-		lines = append(lines, successText.Render("No eligible folders found."), mutedText.Render("Your files were not changed."))
+		lines = append(lines, successText.Render("No eligible items found."), mutedText.Render("Your files were not changed."))
 	} else {
 		lines = append(lines, sectionStyle.Render("CATEGORIES"))
 		visible := m.visibleRows(8)
@@ -119,7 +119,7 @@ func (m cleanFlowModel) overviewView() string {
 			}
 			lines = append(lines, focusedLine(marker+truncateRunes(group.Toolchain, labelWidth), i == m.groupIndex))
 			lines = append(lines, mutedText.Render(wrapText(
-				fmt.Sprintf("  %d folders · %s", group.Folders, scanner.FormatBytes(group.SizeBytes)),
+				fmt.Sprintf("  %d items · %s", group.Items, scanner.FormatBytes(group.SizeBytes)),
 				contentWidth(m.width),
 			)))
 		}
@@ -141,12 +141,12 @@ func (m cleanFlowModel) categoryView() string {
 	lines := []string{
 		brandStyle.Render(group.Toolchain),
 		"",
-		wrapText(fmt.Sprintf("%d folders · estimated %s", group.Folders, scanner.FormatBytes(group.SizeBytes)), contentWidth(m.width)),
+		wrapText(fmt.Sprintf("%d items · estimated %s", group.Items, scanner.FormatBytes(group.SizeBytes)), contentWidth(m.width)),
 		"",
 		sectionStyle.Render("FOUND FOLDERS"),
 	}
 	if !m.categoryExpanded {
-		lines = append(lines, mutedText.Render(fmt.Sprintf("%d folders hidden · press Space to expand", len(group.Candidates))))
+		lines = append(lines, mutedText.Render(fmt.Sprintf("%d items hidden · press Space to expand", len(group.Candidates))))
 	} else {
 		visible := m.visibleRows(8)
 		start := maxInt(0, m.itemIndex-visible+1)
@@ -165,15 +165,15 @@ func (m cleanFlowModel) categoryView() string {
 			lines = append(lines, mutedText.Render("  "+scanner.FormatBytes(candidate.SizeBytes)))
 		}
 		if len(group.Candidates) == 0 {
-			lines = append(lines, mutedText.Render("No folders in this category."))
+			lines = append(lines, mutedText.Render("No items in this category."))
 		}
 		if len(group.Candidates) > visible {
-			lines = append(lines, mutedText.Render(fmt.Sprintf("  folders %d–%d of %d", start+1, end, len(group.Candidates))))
+			lines = append(lines, mutedText.Render(fmt.Sprintf("  items %d–%d of %d", start+1, end, len(group.Candidates))))
 		}
 	}
-	footer := "Space fold/show folders  ·  ↑/↓ browse  ·  enter details  ·  c cleanup  ·  esc back"
+	footer := "Space fold/show items  ·  ↑/↓ browse  ·  enter details  ·  c cleanup  ·  esc back"
 	if !m.categoryExpanded {
-		footer = "Space show folders  ·  c cleanup  ·  esc back"
+		footer = "Space show items  ·  c cleanup  ·  esc back"
 	}
 	return m.frame(strings.Join(lines, "\n"), footer)
 }
@@ -192,31 +192,49 @@ func (m cleanFlowModel) artifactView() string {
 		wrapText(reason, inner),
 		"",
 		sectionStyle.Render("WHY CONSIDER REMOVING IT"),
-		wrapText(fmt.Sprintf("If you no longer need it, removing this folder could free about %s.", scanner.FormatBytes(candidate.SizeBytes)), inner),
-		mutedText.Render(wrapText("A matching path does not prove that this folder is unused.", inner)),
-		"",
-		sectionStyle.Render("IF YOU REMOVE IT"),
-		wrapText(removal, inner),
-		"",
-		sectionStyle.Render("PATH"),
-		wrapPath(candidate.DisplayPath, inner),
-		mutedText.Render(wrapPath(candidate.Path, inner)),
-		"",
-		wrapText(fmt.Sprintf("%s · %d files · latest change %s",
-			scanner.FormatBytes(candidate.SizeBytes), candidate.Files, ageDescription(candidate.AgeDays)), inner),
+		wrapText(fmt.Sprintf("Removing this item could free about %s.", scanner.FormatBytes(candidate.SizeBytes)), inner),
 	}
-	if candidate.Kind == scanner.GlobalCache {
+	if candidate.Operation == "docker-build-cache" {
+		lines = append(lines,
+			"",
+			sectionStyle.Render("IF YOU REMOVE IT"),
+			wrapText(removal, inner),
+			"",
+			sectionStyle.Render("TARGET"),
+			wrapText("Currently selected Docker Buildx builder", inner),
+			mutedText.Render(wrapText("Docker reports the reclaimable size. Pruning is permanent, even in Trash mode.", inner)),
+		)
+	} else {
+		lines = append(lines,
+			mutedText.Render(wrapText("A matching path does not prove that this folder is unused.", inner)),
+			"",
+			sectionStyle.Render("IF YOU REMOVE IT"),
+			wrapText(removal, inner),
+			"",
+			sectionStyle.Render("PATH"),
+			wrapPath(candidate.DisplayPath, inner),
+			mutedText.Render(wrapPath(candidate.Path, inner)),
+			"",
+			wrapText(fmt.Sprintf("%s · %d files · latest change %s",
+				scanner.FormatBytes(candidate.SizeBytes), candidate.Files, ageDescription(candidate.AgeDays)), inner),
+		)
+	}
+	if candidate.Kind == scanner.GlobalCache && candidate.Operation == "" {
 		lines = append(lines, mutedText.Render(wrapText("Shared cache — may be used again by other projects.", inner)))
 	}
 	switch {
 	case m.options.DryRun:
 		lines = append(lines, warningText.Render(wrapText("Dry run: no files will be moved or deleted.", inner)))
 	case m.options.Trash:
-		lines = append(lines, successText.Render(wrapText("Restore is possible from Trash until it is emptied.", inner)))
+		if candidate.Operation == "docker-build-cache" {
+			lines = append(lines, dangerText.Render(wrapText("Docker cache pruning is permanent and cannot be restored.", inner)))
+		} else {
+			lines = append(lines, successText.Render(wrapText("Restore is possible from Trash until it is emptied.", inner)))
+		}
 	default:
 		lines = append(lines, dangerText.Render(wrapText("Permanent deletion cannot be restored.", inner)))
 	}
-	footer := "↑/↓ next folder  ·  c choose cleanup  ·  esc back  ·  h help"
+	footer := "↑/↓ next item  ·  c choose cleanup  ·  esc back  ·  h help"
 	if m.detailBack == screenSelect {
 		footer = "c choose cleanup  ·  esc back  ·  h help"
 	}
@@ -277,7 +295,15 @@ func (m cleanFlowModel) reportView() string {
 	}
 	switch m.report.Mode {
 	case cleaner.ModeTrash:
-		lines = append(lines, successText.Render(wrapText("Items moved to Trash; disk space returns only when Trash is emptied.", contentWidth(m.width))))
+		if reportHasDockerPrune(m.report) {
+			if reportHasTrashMove(m.report) {
+				lines = append(lines, warningText.Render(wrapText("Folders moved to Trash; Docker cache pruning is permanent.", contentWidth(m.width))))
+			} else {
+				lines = append(lines, warningText.Render(wrapText("Docker cache pruning is permanent and cannot be restored.", contentWidth(m.width))))
+			}
+		} else {
+			lines = append(lines, successText.Render(wrapText("Items moved to Trash; disk space returns only when Trash is emptied.", contentWidth(m.width))))
+		}
 	case cleaner.ModePermanent:
 		lines = append(lines, warningText.Render(wrapText("Permanent deletion completed. Actual freed bytes are not measured.", contentWidth(m.width))))
 	case cleaner.ModeDryRun:
@@ -304,9 +330,9 @@ func (m cleanFlowModel) helpView() string {
 		wrapText("Project outputs are included only after the configured idle period.", contentWidth(m.width)),
 		"",
 		sectionStyle.Render("Cleanup"),
-		wrapText("Select only folders you recognize. Space toggles a folder or category. In cleanup selection, Left/Right folds the focused category; e expands all and c collapses all.", contentWidth(m.width)),
-		wrapText("In category details, Space folds or shows the folder list.", contentWidth(m.width)),
-		wrapText("Trash is reversible until emptied. Permanent delete cannot be undone.", contentWidth(m.width)),
+		wrapText("Select only items you recognize. Space toggles an item or category. In cleanup selection, Left/Right folds the focused category; e expands all and c collapses all.", contentWidth(m.width)),
+		wrapText("In category details, Space folds or shows the item list.", contentWidth(m.width)),
+		wrapText("Trash is reversible until emptied. Docker cache pruning and permanent delete cannot be undone.", contentWidth(m.width)),
 		wrapText("Enter opens a review. Only y confirms the selected action.", contentWidth(m.width)),
 		"",
 		sectionStyle.Render("Space estimates"),
@@ -393,6 +419,11 @@ func ageDescription(days float64) string {
 
 func explainArtifact(candidate scanner.Candidate) (what, reason, removal string) {
 	what = candidate.Description
+	if candidate.Operation == "docker-build-cache" {
+		return "Reclaimable build cache on the currently selected Docker Buildx builder.",
+			"BuildKit stores layers from previous builds so later builds can reuse them.",
+			"Pruning removes reclaimable cache permanently. Future builds may need to recreate it."
+	}
 	switch candidate.RuleID {
 	case "node-modules":
 		what = "Installed JavaScript packages kept beside this project."
@@ -423,6 +454,24 @@ func explainArtifact(candidate scanner.Candidate) (what, reason, removal string)
 		}
 	}
 	return what, reason, removal
+}
+
+func reportHasDockerPrune(report cleaner.Report) bool {
+	for _, result := range report.Results {
+		if result.Action == "pruned Docker Buildx cache" {
+			return true
+		}
+	}
+	return false
+}
+
+func reportHasTrashMove(report cleaner.Report) bool {
+	for _, result := range report.Results {
+		if result.Action == "moved to trash" {
+			return true
+		}
+	}
+	return false
 }
 
 func minInt(a, b int) int {
